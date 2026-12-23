@@ -226,30 +226,35 @@ def learn_continued_bpe_merges(
         known_vocab.add(added["content"])
 
     base_tok = Tokenizer.from_str(json.dumps(working_json))
+    normalizer = base_tok.normalizer
     pre_tok = base_tok.pre_tokenizer
+    special_set = {added["content"] for added in working_json.get("added_tokens", [])}
 
-    # Step 2: Count unique pre-token chunks without crossing boundaries.
+    # Step 2: Normalize once (matching base tokenizer) and count unique pre-token chunks
+    # without crossing boundaries.
     chunk_counts: Counter[str] = Counter()
     for text in texts:
         if not text:
             continue
+        norm_text = normalizer.normalize_str(text) if normalizer is not None else text
         if pre_tok is not None:
-            for chunk, _ in pre_tok.pre_tokenize_str(text):
-                if chunk:
+            for chunk, _ in pre_tok.pre_tokenize_str(norm_text):
+                if chunk and chunk not in special_set:
                     chunk_counts[chunk] += 1
         else:
-            for chunk in text.split():
-                chunk_counts[chunk] += 1
+            for chunk in norm_text.split():
+                if chunk and chunk not in special_set:
+                    chunk_counts[chunk] += 1
 
     top_chunks = chunk_counts.most_common(max_unique_words)
 
-    # Step 3: Encode each unique chunk using the base tokenizer.
+    # Step 3: Segment each already-pre-tokenized chunk directly with model.tokenize()
+    # (calling base_tok.encode() here would apply ByteLevel a SECOND time and produce
+    # double-encoded mojibake tokens that never occur during real tokenization!).
     words: list[tuple[str, ...]] = []
     freqs: list[int] = []
     for chunk, freq in top_chunks:
-        # Encode raw chunk directly without re-splitting via the model.
-        enc = base_tok.encode(chunk, add_special_tokens=False)
-        tokens = tuple(enc.tokens)
+        tokens = tuple(t.value for t in base_tok.model.tokenize(chunk))
         if len(tokens) >= 2:
             words.append(tokens)
             freqs.append(freq)

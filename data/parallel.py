@@ -199,10 +199,10 @@ _TINY_TEMPLATES: tuple[tuple[str, str, str, str], ...] = (
         "விஞ்ஞானி {season} காலத்தில் {city} நகரில் சூரிய கிரகணத்தை கவனமாக ஆய்வு செய்தார்.",
     ),
     (
-        "Public libraries provide free textbooks and quiet reading rooms for students in {city}.",
-        "सार्वजनिक पुस्तकालय {city} में छात्रों के लिए मुफ्त पाठ्यपुस्तकें और शांत वाचनालय देते हैं।",
-        "ప్రజా గ్రంథాలయాలు {city}లోని విద్యార్థులకు ఉచిత పాఠ్యపుస్తకాలు మరియు నిశ్శబ్ద పఠన గదులను అందిస్తాయి.",
-        "பொது நூலகங்கள் {city} மாணவர்களுக்கு இலவச பாடப்புத்தகங்கள் மற்றும் அமைதியான வாசிப்பு அறைகளை வழங்குகின்றன.",
+        "Public libraries provide free textbooks and quiet reading rooms for students in {city} during {season}.",
+        "सार्वजनिक पुस्तकालय {season} के दौरान {city} में छात्रों के लिए मुफ्त पाठ्यपुस्तकें और शांत वाचनालय देते हैं।",
+        "ప్రజా గ్రంథాలయాలు {season} సమయంలో {city}లోని విద్యార్థులకు ఉచిత పాఠ్యపుస్తకాలు మరియు నిశ్శబ్ద పఠన గదులను అందిస్తాయి.",
+        "பொது நூலகங்கள் {season} காலத்தில் {city} மாணவர்களுக்கு இலவச பாடப்புத்தகங்கள் மற்றும் அமைதியான வாசிப்பு அறைகளை வழங்குகின்றன.",
     ),
     (
         "Farmers near {city} planted drought-resistant millet varieties before {season} arrived.",

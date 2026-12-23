@@ -48,7 +48,7 @@ def test_allocate_merges_strategies_and_fertility_reduction() -> None:
     assert len(fb_r["trajectory"]) == 3
     ext_tok, _, _ = extend_bpe_tokenizer(base_json, fb_m, upgrade_indic_marks=True)
     ext_hi = compute_fertility(ext_tok, [ex.hi for ex in dev_tune], "hi")["fertility"]
-    assert ext_hi <= base_hi
+    assert ext_hi < base_hi
 
 
 def test_select_best_extension_on_dev_tune() -> None:
