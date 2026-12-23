@@ -29,27 +29,27 @@ tokenizer:
   selection_min_marginal_fertility_gain_per_1k: 0.0
 
 data:
-  tiny_train_per_lang: 16
-  tiny_dev_per_lang: 12
-  tiny_test_per_lang: 12
-  tiny_pivot_size: 12
-  tiny_dev_tune_size: 12
-  tiny_devtest_size: 12
-  tiny_corpus_paras_train: 24
-  tiny_corpus_paras_dev: 8
-  tiny_corpus_paras_test: 8
+  tiny_train_per_lang: 8
+  tiny_dev_per_lang: 6
+  tiny_test_per_lang: 6
+  tiny_pivot_size: 6
+  tiny_dev_tune_size: 6
+  tiny_devtest_size: 6
+  tiny_corpus_paras_train: 16
+  tiny_corpus_paras_dev: 6
+  tiny_corpus_paras_test: 6
 
 train:
-  warmup_steps: 4
+  warmup_steps: 2
   warmup_lr: 5.0e-3
-  lora_lm_steps: 4
+  lora_lm_steps: 2
   lora_lm_lr: 2.0e-3
   lora_r: 4
   lora_alpha: 8
   lora_dropout: 0.05
-  task_steps: 4
+  task_steps: 2
   task_lr: 2.0e-3
-  batch_size: 4
+  batch_size: 2
   max_seq_len: 96
   english_share_default: 0.10
   english_share_ablation:
