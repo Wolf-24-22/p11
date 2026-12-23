@@ -81,12 +81,13 @@ def build_tiny_base_tokenizer_json() -> dict[str, Any]:
     space_ch = b2u[ord(" ")]
 
     merges_pairs: list[tuple[str, str]] = [
-        ("t", "h"), ("th", "e"), (space_ch, "t"), (space_ch + "t", "he"),
+        ("t", "h"), ("th", "e"), (space_ch, "t"), ("h", "e"),
+        (space_ch + "t", "he"),
         ("i", "n"), ("e", "r"), ("a", "n"), ("r", "e"), ("o", "n"), ("a", "t"),
         ("e", "n"), ("e", "d"), ("s", "t"), ("i", "s"), ("o", "r"), ("e", "s"),
         ("i", "t"), ("a", "l"), ("a", "r"), ("t", "i"), ("i", "o"), ("io", "n"),
         ("an", "d"), (space_ch, "a"), (space_ch, "i"), (space_ch + "i", "n"),
-        (space_ch, "o"), (space_ch + "o", "f"), ("t", "o"), ("t", "e"),
+        (space_ch, "o"), (space_ch + "o", "f"), ("t", "o"),
     ]
     merges: list[str] = []
     next_id = 256
@@ -98,18 +99,21 @@ def build_tiny_base_tokenizer_json() -> dict[str, Any]:
             next_id += 1
 
     special_names = ["<|endoftext|>", "<|pad|>", "<|im_start|>", "<|im_end|>"]
-    added_tokens = [
-        {
-            "id": next_id + i,
-            "content": name,
-            "single_word": False,
-            "lstrip": False,
-            "rstrip": False,
-            "normalized": False,
-            "special": True,
-        }
-        for i, name in enumerate(special_names)
-    ]
+    added_tokens = []
+    for i, name in enumerate(special_names):
+        tid = next_id + i
+        vocab[name] = tid
+        added_tokens.append(
+            {
+                "id": tid,
+                "content": name,
+                "single_word": False,
+                "lstrip": False,
+                "rstrip": False,
+                "normalized": False,
+                "special": True,
+            }
+        )
 
     return {
         "version": "1.0",
