@@ -1,0 +1,102 @@
+mode: real
+output_dir: results
+cache_dir: data_cache
+base_model_key: qwen2_5_0_5b
+offline: false
+
+languages:
+  - hi
+  - te
+  - ta
+pivot_language: en
+
+seeds:
+  - 42
+  - 123
+  - 456
+
+tokenizer:
+  extension_sizes:
+    - 2000
+    - 4000
+    - 8000
+    - 16000
+  allocation_batch_size: 200
+  allocation_strategies:
+    - equal
+    - corpus_proportional
+    - fertility_balanced
+  upgrade_indic_marks: true
+  max_unique_words: 40000
+  selection_min_marginal_fertility_gain_per_1k: 0.08
+  corpus_chars_per_lang:
+    hi: 1800000
+    te: 1800000
+    ta: 1800000
+    en: 600000
+
+data:
+  flores_dev_tune_size: 500
+  flores_dev_pivot_size: 497
+  corpus_dev_paras_per_lang: 200
+  corpus_test_paras_per_lang: 200
+  nli_train_per_lang: 1500
+  nli_dev_per_lang: 300
+  nli_test_per_lang: 500
+  qa_en_train_size: 1200
+  qa_indic_train_per_lang: 103
+  qa_dev_per_lang: 111
+  qa_test_per_lang: 300
+  summ_train_per_lang: 400
+  summ_dev_per_lang: 150
+  summ_test_per_lang: 200
+
+train:
+  warmup_steps: 200
+  warmup_lr: 1.0e-3
+  lora_lm_steps: 200
+  lora_lm_lr: 2.0e-4
+  lora_r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  task_steps: 180
+  task_lr: 2.0e-4
+  batch_size: 4
+  grad_accum_steps: 4
+  max_seq_len: 384
+  english_share_default: 0.10
+  english_share_ablation:
+    - 0.0
+    - 0.10
+    - 0.25
+
+merge:
+  pivot_sim_metric: linear_cka
+  pivot_gamma_grid:
+    - -1.0
+    - 0.5
+    - 1.0
+    - 2.0
+  pivot_tau_grid:
+    - 1.0
+    - 1.4
+  pivot_w_min: 0.15
+  pivot_w_max: 0.85
+  task_arith_lambda_lang: 0.7
+  task_arith_lambda_task: 0.9
+  ties_density: 0.5
+  dare_drop_rate: 0.1
+
+eval:
+  bootstrap_samples: 2000
+  qa_max_new_tokens: 32
+  summ_max_new_tokens: 64
+  retention:
+    max_nlu_drop_pp: 2.0
+    max_bpc_increase: 0.05
+  audit_gen_rows_per_lang: 100
+  audit_label_rows_per_lang: 50
+  protocol_path: docs/PROTOCOL.md
+  freeze_path: results/protocol_freeze.json
+  human_eval_path: results/stageA_human_eval_summary.json
+  test_lock_path: results/test_eval_lock.json

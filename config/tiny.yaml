@@ -1,0 +1,89 @@
+mode: smoke
+output_dir: results_smoke
+cache_dir: data_cache
+base_model_key: tiny_gpt2
+offline: true
+
+languages:
+  - hi
+  - te
+  - ta
+pivot_language: en
+
+seeds:
+  - 42
+  - 43
+  - 44
+
+tokenizer:
+  extension_sizes:
+    - 24
+    - 48
+  allocation_batch_size: 6
+  allocation_strategies:
+    - equal
+    - corpus_proportional
+    - fertility_balanced
+  upgrade_indic_marks: true
+  max_unique_words: 5000
+  selection_min_marginal_fertility_gain_per_1k: 0.0
+
+data:
+  tiny_train_per_lang: 16
+  tiny_dev_per_lang: 12
+  tiny_test_per_lang: 12
+  tiny_pivot_size: 12
+  tiny_dev_tune_size: 12
+  tiny_devtest_size: 12
+  tiny_corpus_paras_train: 24
+  tiny_corpus_paras_dev: 8
+  tiny_corpus_paras_test: 8
+
+train:
+  warmup_steps: 4
+  warmup_lr: 5.0e-3
+  lora_lm_steps: 4
+  lora_lm_lr: 2.0e-3
+  lora_r: 4
+  lora_alpha: 8
+  lora_dropout: 0.05
+  task_steps: 4
+  task_lr: 2.0e-3
+  batch_size: 4
+  max_seq_len: 96
+  english_share_default: 0.10
+  english_share_ablation:
+    - 0.0
+    - 0.10
+    - 0.25
+
+merge:
+  pivot_sim_metric: linear_cka
+  pivot_gamma_grid:
+    - -1.0
+    - 0.5
+    - 1.0
+    - 2.0
+  pivot_tau_grid:
+    - 1.0
+    - 1.2
+  pivot_w_min: 0.15
+  pivot_w_max: 0.85
+  task_arith_lambda_lang: 0.7
+  task_arith_lambda_task: 0.9
+  ties_density: 0.5
+  dare_drop_rate: 0.1
+
+eval:
+  bootstrap_samples: 100
+  qa_max_new_tokens: 12
+  summ_max_new_tokens: 16
+  retention:
+    max_nlu_drop_pp: 2.0
+    max_bpc_increase: 0.05
+  audit_gen_rows_per_lang: 14
+  audit_label_rows_per_lang: 8
+  protocol_path: docs/PROTOCOL.md
+  freeze_path: results/protocol_freeze.json
+  human_eval_path: results/stageA_human_eval_summary.json
+  test_lock_path: results/test_eval_lock.json

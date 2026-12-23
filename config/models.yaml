@@ -1,0 +1,87 @@
+models:
+  qwen2_5_0_5b:
+    hf_id: Qwen/Qwen2.5-0.5B
+    family: qwen2
+    params_b: 0.49
+    license: Apache-2.0
+    gated: false
+    num_layers: 24
+    hidden_size: 896
+    max_position_embeddings: 32768
+    vocab_size_config: 151936
+    base_vocab_size: 151643
+    max_special_id: 151664
+    tie_word_embeddings: true
+    lora_target_modules:
+      - q_proj
+      - k_proj
+      - v_proj
+      - o_proj
+      - gate_proj
+      - up_proj
+      - down_proj
+    stacking_lang_modules:
+      - gate_proj
+      - up_proj
+      - down_proj
+    stacking_task_modules:
+      - q_proj
+      - k_proj
+      - v_proj
+      - o_proj
+    layer_path: model.layers
+
+  qwen2_5_1_5b:
+    hf_id: Qwen/Qwen2.5-1.5B
+    family: qwen2
+    params_b: 1.54
+    license: Apache-2.0
+    gated: false
+    num_layers: 28
+    hidden_size: 1536
+    max_position_embeddings: 32768
+    vocab_size_config: 151936
+    base_vocab_size: 151643
+    max_special_id: 151664
+    tie_word_embeddings: true
+    lora_target_modules:
+      - q_proj
+      - k_proj
+      - v_proj
+      - o_proj
+      - gate_proj
+      - up_proj
+      - down_proj
+    stacking_lang_modules:
+      - gate_proj
+      - up_proj
+      - down_proj
+    stacking_task_modules:
+      - q_proj
+      - k_proj
+      - v_proj
+      - o_proj
+    layer_path: model.layers
+
+  tiny_gpt2:
+    hf_id: local/tiny-gpt2
+    family: gpt2
+    params_b: 0.0001
+    license: local-synthetic
+    gated: false
+    num_layers: 4
+    hidden_size: 32
+    num_heads: 4
+    max_position_embeddings: 256
+    vocab_size_config: 290
+    base_vocab_size: 286
+    max_special_id: 289
+    tie_word_embeddings: true
+    lora_target_modules:
+      - c_attn
+      - c_proj
+    stacking_lang_modules:
+      - c_proj
+    stacking_task_modules:
+      - c_attn
+    layer_path: transformer.h

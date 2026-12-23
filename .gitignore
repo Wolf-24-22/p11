@@ -1,0 +1,25 @@
+# Python & virtual environment
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.egg-info/
+
+# Local caches, smoke outputs, and heavy artifacts
+results_smoke/
+data_cache/
+checkpoints/
+*.pt
+*.pth
+*.bin
+*.ckpt
+*.tar.gz
+*.safetensors
+
+# IDE / OS / agent state
+.claude-flow/
+.swarm/
+.DS_Store
+Thumbs.db
+.env
