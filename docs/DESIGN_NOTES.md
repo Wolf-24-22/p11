@@ -34,4 +34,11 @@ Measured on **FLORES `dev_tune` (500 4-way parallel sentences)** with baseline `
 
 - `max_parity_ratio`: **9.034x** (`te` worst, followed closely by `ta` at `7.93x`, `hi` at `3.79x`).
 - `check_difficulty`: **PASS (no warnings)** — all three Indic languages are far above the `2.0` fertility threshold.
-- Baseline model task-accuracy difficulty check runs on T4 GPU in Stage A Cell 3 (`notebooks/stageA_colab.ipynb`) because local hardware has no GPU and ~2.2 GB free RAM.
+- Baseline model task-accuracy difficulty check runs on T4 GPU in Stage A Cell 4 (`notebooks/stageA_colab.ipynb`) because local hardware has no GPU and ~2.2 GB free RAM.
+
+## Phase 2 Real Intrinsic Tokenizer Results (`Qwen/Qwen2.5-0.5B`, FLORES `dev`, `devtest` Untouched)
+Selected on `dev_tune` via `min max_parity_ratio` with marginal gain threshold `>= 0.08/1k` tokens (`results/phase2_intrinsic/selected_extension_patch.json`):
+- **Selected rule & budget**: `fertility_balanced`, **8,000 added tokens** (`600 hi / 4,000 te / 3,400 ta`; `upgrade_indic_marks=true`).
+- **`dev_tune` (500 sents)**: `en=1.2565`, `hi=4.7669 -> 2.3629` (`1.88x`, `-50.4%` tok/sent), `te=11.3509 -> 2.4432` (`1.94x`, `-78.5%` tok/sent), `ta=9.9663 -> 2.4355` (`1.94x`, `-75.6%` tok/sent), `max_parity=9.0339x -> 1.9445x`.
+- **Unseen `dev_eval` (497 sents)**: `en=1.2519`, `hi=2.3473` (`1.87x`), `te=2.4100` (`1.93x`), `ta=2.4440` (`1.95x`), `max_parity=8.9908x -> 1.9522x`.
+- Beats `equal` (`2.1055x` `dev_tune`, `2.0846x` `dev_eval`) and `corpus_proportional` (`2.1056x` `dev_tune`, `2.0847x` `dev_eval`) on worst-language parity at 8,000 tokens.
