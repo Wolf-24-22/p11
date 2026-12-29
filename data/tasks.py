@@ -19,11 +19,11 @@ Verified ungated datasets:
 from __future__ import annotations
 
 import json
-import urllib.error
-import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
+
+from huggingface_hub import hf_hub_download
 
 from data.normalize import normalize_for_dedup, normalize_text
 from data.parallel import DatasetAccessError
@@ -32,8 +32,8 @@ from data.splits import fixed_subsample
 NLI_VERBALIZERS: tuple[str, str, str] = (" entailment", " neutral", " contradiction")
 NLI_LABEL_NAMES: tuple[str, str, str] = ("entailment", "neutral", "contradiction")
 
-INDICXNLI_BASE_URL = "https://huggingface.co/datasets/Divyanshu/indicxnli/resolve/main"
-XQUAD_BASE_URL = "https://huggingface.co/datasets/google/IndicGenBench_xquad_in/resolve/main"
+INDICXNLI_REPO = "Divyanshu/indicxnli"
+XQUAD_REPO = "google/IndicGenBench_xquad_in"
 XLSUM_LANG_MAP = {"en": "english", "hi": "hindi", "te": "telugu", "ta": "tamil"}
 
 
@@ -69,20 +69,21 @@ def format_summ_prompt(article: str, max_article_chars: int = 1000) -> str:
     return f"Article: {trimmed}\nSummary:"
 
 
-def _download_json(url: str, local_path: Path) -> dict[str, Any]:
+def _download_json(repo_id: str, filename: str, local_path: Path) -> dict[str, Any]:
+    """Download a JSON dataset file reliably via ``hf_hub_download`` (chunked, resumable, retried)."""
     local_path.parent.mkdir(parents=True, exist_ok=True)
-    if not local_path.exists():
-        req = urllib.request.Request(url, headers={"User-Agent": "p11-indic-fertility/1.0"})
+    if local_path.exists():
+        target = local_path
+    else:
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                local_path.write_bytes(resp.read())
-        except urllib.error.HTTPError as e:
-            if e.code in {401, 403}:
-                raise DatasetAccessError(f"[H1] Gated/auth error HTTP {e.code} on {url}") from e
-            raise DatasetAccessError(f"[H1] HTTP {e.code} fetching {url}") from e
-        except OSError as e:
-            raise DatasetAccessError(f"[H1] Network error fetching {url}: {e}") from e
-    with local_path.open("r", encoding="utf-8") as f:
+            cached = hf_hub_download(repo_id=repo_id, filename=filename, repo_type="dataset")
+            target = Path(cached)
+        except Exception as e:
+            msg = str(e)
+            if "401" in msg or "403" in msg or "gated" in msg.lower():
+                raise DatasetAccessError(f"[H1] Gated/auth error on {repo_id}/{filename}: {e}") from e
+            raise DatasetAccessError(f"[H1] Failed to fetch {repo_id}/{filename}: {e}") from e
+    with target.open("r", encoding="utf-8") as f:
         return json.load(f)
 
 
@@ -95,7 +96,11 @@ def load_nli_split(
     seed: int = 42,
     allow_test: bool = False,
 ) -> list[TaskExample]:
-    """Load NLI examples for ``lang`` and ``split`` (``train``/``dev``/``test``)."""
+    """Load NLI examples for ``lang`` and ``split`` (``train``/``dev``/``test``).
+
+    Subsamples indices deterministically BEFORE Unicode-normalizing text so
+    large splits (~393k rows) load quickly with low RAM usage.
+    """
     if split == "test" and not allow_test:
         raise PermissionError("NLI test split is locked until after Phase 7 freeze and H3 resume.")
 
@@ -105,7 +110,9 @@ def load_nli_split(
 
         hf_split = {"train": "train", "dev": "validation", "test": "test"}[split]
         ds = load_dataset("facebook/xnli", "en", split=hf_split)
-        for i, row in enumerate(ds):
+        selected_indices = fixed_subsample(list(range(len(ds))), max_examples, seed=seed)
+        for i in selected_indices:
+            row = ds[i]
             label = int(row["label"])
             if label not in {0, 1, 2}:
                 continue
@@ -125,13 +132,17 @@ def load_nli_split(
                     meta={"source": "facebook/xnli", "translated": False},
                 )
             )
+        del ds
     else:
-        url = f"{INDICXNLI_BASE_URL}/forward/{split}/xnli_{lang}.json"
+        filename = f"forward/{split}/xnli_{lang}.json"
         raw_path = Path(cache_dir) / "tasks" / f"indicxnli_{lang}_{split}.json"
-        payload = _download_json(url, raw_path)
+        payload = _download_json(INDICXNLI_REPO, filename, raw_path)
         key = {"train": "train", "dev": "validation", "test": "test"}[split]
         rows = payload.get(key) or payload.get(split) or []
-        for i, row in enumerate(rows):
+        selected_indices = fixed_subsample(list(range(len(rows))), max_examples, seed=seed)
+        chosen_rows = [(i, rows[i]) for i in selected_indices]
+        del payload, rows
+        for i, row in chosen_rows:
             label = int(row["label"])
             if label not in {0, 1, 2}:
                 continue
@@ -155,7 +166,7 @@ def load_nli_split(
                     },
                 )
             )
-    return fixed_subsample(examples, max_examples, seed=seed)
+    return examples
 
 
 def load_qa_split(
@@ -177,12 +188,14 @@ def load_qa_split(
 
         # Filter out any context appearing in XQuAD English dev to guarantee zero leakage.
         xq_dev = _download_json(
-            f"{XQUAD_BASE_URL}/xquad_en_dev.json",
+            XQUAD_REPO,
+            "xquad_en_dev.json",
             Path(cache_dir) / "tasks" / "xquad_en_dev.json",
         )
         forbidden_ctx = {
             normalize_for_dedup(e["context"], "en") for e in xq_dev["examples"] if e.get("context")
         }
+        del xq_dev
         ds = load_dataset("rajpurkar/squad", "plain_text", split="train")
         for i, row in enumerate(ds):
             ctx = normalize_text(row["context"], lang="en", keep_newlines=False)
@@ -207,9 +220,9 @@ def load_qa_split(
             if max_examples is not None and len(examples) >= max_examples * 3:
                 break
     else:
-        url = f"{XQUAD_BASE_URL}/xquad_{lang}_{split}.json"
-        raw_path = Path(cache_dir) / "tasks" / f"xquad_{lang}_{split}.json"
-        payload = _download_json(url, raw_path)
+        filename = f"xquad_{lang}_{split}.json"
+        raw_path = Path(cache_dir) / "tasks" / filename
+        payload = _download_json(XQUAD_REPO, filename, raw_path)
         for i, row in enumerate(payload["examples"]):
             ctx = normalize_text(row["context"], lang=lang, keep_newlines=False)
             q = normalize_text(row["question"], lang=lang, keep_newlines=False)

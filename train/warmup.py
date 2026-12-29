@@ -129,7 +129,7 @@ def run_embedding_warmup(
 
     # Disable decoupled weight decay so frozen original embedding rows masked to
     # zero gradient do NOT silently shrink toward zero during AdamW steps.
-    optimizer = torch.optim.AdamW(params_to_opt, lr=lr, weight_decay=0.0)
+    optimizer = torch.optim.AdamW(params_to_opt, lr=lr, weight_decay=0.0, eps=1e-6)
     start_step = 0
     losses: list[float] = []
     ckpt_path = Path(ckpt_dir) if ckpt_dir is not None else None
@@ -168,13 +168,14 @@ def run_embedding_warmup(
                 labels[i, : len(ids)] = t
 
             optimizer.zero_grad()
-            logits = model(input_ids=input_ids, attention_mask=attn_mask).logits
+            logits = model(input_ids=input_ids, attention_mask=attn_mask).logits.float()
             loss = F.cross_entropy(
                 logits[:, :-1, :].reshape(-1, logits.size(-1)),
                 labels[:, 1:].reshape(-1),
                 ignore_index=-100,
             )
             loss.backward()
+            torch.nn.utils.clip_grad_norm_(params_to_opt, 1.0)
             optimizer.step()
             loss_val = float(loss.item())
             losses.append(loss_val)

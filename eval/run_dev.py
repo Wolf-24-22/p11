@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gc
 import json
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -142,9 +143,9 @@ def _eval_bundle(
     }
 
 
-def _load_real_model_and_base_tok(cfg: dict[str, Any], device: torch.device) -> tuple[Any, Any, dict[str, Any]]:
-    """Load real HF CausalLM directly onto GPU device (for Stage A Colab/Kaggle T4)."""
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+def _load_real_base_tok(cfg: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
+    """Load only the HF fast tokenizer and JSON dict (no model weights)."""
+    from transformers import AutoTokenizer
 
     hf_id = cfg["model_spec"]["hf_id"]
     base_fast = AutoTokenizer.from_pretrained(hf_id, use_fast=True)
@@ -157,8 +158,25 @@ def _load_real_model_and_base_tok(cfg: dict[str, Any], device: torch.device) -> 
         base_json = json.loads(base_fast.backend_tokenizer.to_str())
         tok_cache.parent.mkdir(parents=True, exist_ok=True)
         tok_cache.write_text(json.dumps(base_json, ensure_ascii=False), encoding="utf-8")
+    return base_fast, base_json
 
-    dtype = torch.float16 if device.type == "cuda" else torch.float32
+
+def _load_real_model_and_base_tok(cfg: dict[str, Any], device: torch.device) -> tuple[Any, Any, dict[str, Any]]:
+    """Load real HF CausalLM directly onto GPU device (for Stage A Colab/Kaggle T4).
+
+    Uses ``float32`` for small models (``<= 1B`` params, e.g. Qwen2.5-0.5B ~2 GB
+    weights on a 15 GB T4) so AdamW updates on embeddings/LoRA have full numerical
+    precision with zero fp16 underflow/NaN risk.
+    """
+    from transformers import AutoModelForCausalLM
+
+    base_fast, base_json = _load_real_base_tok(cfg)
+    hf_id = cfg["model_spec"]["hf_id"]
+    params_b = float(cfg["model_spec"].get("params_b", 1.0))
+    if device.type == "cuda" and params_b > 1.0:
+        dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+    else:
+        dtype = torch.float32
     try:
         model = AutoModelForCausalLM.from_pretrained(
             hf_id,
@@ -411,7 +429,7 @@ def run_dev_evaluation(
             "qa": {l: load_qa_split(l, "dev", cfg["cache_dir"], max_examples=int(dc["qa_dev_per_lang"]), seed=seeds[0]) for l in (pivot_lang,) + langs},
             "summarization": {l: load_summarization_split(l, "dev", max_examples=int(dc["summ_dev_per_lang"]), seed=seeds[0]) for l in (pivot_lang,) + langs},
         }
-        _, base_fast, base_json = _load_real_model_and_base_tok(cfg, device)
+        base_fast, base_json = _load_real_base_tok(cfg)
         def _fresh_base_model(seed: int) -> Any:
             m, _, _ = _load_real_model_and_base_tok(cfg, device)
             set_global_seed(seed)
@@ -474,6 +492,7 @@ def run_dev_evaluation(
             arm: {m: {} for m in FACTORIAL_METHODS} for arm in ("original", "extended")
         }
         for arm, tok_obj in [("original", base_fast), ("extended", ext_fast)]:
+            print(f"[run_dev] seed={seed} ({seed_idx + 1}/{len(seeds)}) | arm={arm} starting...", flush=True)
             model = _fresh_base_model(seed)
             if arm == "extended":
                 initialize_extended_embeddings(model, base_fast, ext_fast, added_ids, method="subword_mean", seed=seed)
@@ -530,6 +549,7 @@ def run_dev_evaluation(
             model = en_task_peft.unload()
 
             for lang in langs:
+                print(f"[run_dev]   seed={seed} arm={arm} lang={lang}...", flush=True)
                 # Train Indic language adapter (LoRA continued pretraining).
                 lang_peft, _ = train_lora_language_adapter(
                     model, tok_obj, corpora["train"][lang], corpora["train"][pivot_lang],
@@ -730,6 +750,7 @@ def run_dev_evaluation(
                 del m_rand
 
             del model
+            gc.collect()
             if device.type == "cuda":
                 torch.cuda.empty_cache()
 

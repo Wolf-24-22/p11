@@ -14,16 +14,16 @@ from __future__ import annotations
 
 import json
 import random
-import urllib.error
-import urllib.request
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from huggingface_hub import hf_hub_download
+
 from data.normalize import normalize_text
 from data.splits import assert_no_leakage
 
-FLORES_BASE_URL = "https://huggingface.co/datasets/google/IndicGenBench_flores_in/resolve/main"
+FLORES_REPO = "google/IndicGenBench_flores_in"
 INDIC_LANGS = ("hi", "te", "ta")
 
 
@@ -69,22 +69,20 @@ def _read_jsonl(path: Path) -> list[ParallelExample]:
 def _download_flores_json(filename: str, raw_dir: Path) -> dict[str, Any]:
     raw_dir.mkdir(parents=True, exist_ok=True)
     local_path = raw_dir / filename
-    if not local_path.exists():
-        url = f"{FLORES_BASE_URL}/{filename}"
-        req = urllib.request.Request(url, headers={"User-Agent": "p11-indic-fertility/1.0"})
+    if local_path.exists():
+        target = local_path
+    else:
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                data = resp.read()
-        except urllib.error.HTTPError as e:
-            if e.code in {401, 403}:
+            cached = hf_hub_download(repo_id=FLORES_REPO, filename=filename, repo_type="dataset")
+            target = Path(cached)
+        except Exception as e:
+            msg = str(e)
+            if "401" in msg or "403" in msg or "gated" in msg.lower():
                 raise DatasetAccessError(
-                    f"[H1] Dataset file {url} returned HTTP {e.code} (gated/auth required)."
+                    f"[H1] Dataset file {FLORES_REPO}/{filename} returned auth/gated error: {e}"
                 ) from e
-            raise DatasetAccessError(f"[H1] Failed to download {url}: HTTP {e.code}") from e
-        except OSError as e:
-            raise DatasetAccessError(f"[H1] Network error downloading {url}: {e}") from e
-        local_path.write_bytes(data)
-    with local_path.open("r", encoding="utf-8") as f:
+            raise DatasetAccessError(f"[H1] Failed to download {FLORES_REPO}/{filename}: {e}") from e
+    with target.open("r", encoding="utf-8") as f:
         return json.load(f)
 
 

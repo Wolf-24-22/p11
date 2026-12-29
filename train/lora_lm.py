@@ -104,7 +104,7 @@ def train_lora_language_adapter(
 
     peft_model.to(target_device)
     trainable = [p for p in peft_model.parameters() if p.requires_grad]
-    optimizer = torch.optim.AdamW(trainable, lr=lr)
+    optimizer = torch.optim.AdamW(trainable, lr=lr, eps=1e-6)
     if out_path is not None and start_step > 0 and (out_path / "optimizer_state.pt").exists():
         optimizer.load_state_dict(torch.load(out_path / "optimizer_state.pt", map_location=target_device))
 
@@ -137,13 +137,14 @@ def train_lora_language_adapter(
             tokens_seen += len(ids)
 
         optimizer.zero_grad()
-        logits = peft_model(input_ids=input_ids, attention_mask=attn_mask).logits
+        logits = peft_model(input_ids=input_ids, attention_mask=attn_mask).logits.float()
         loss = F.cross_entropy(
             logits[:, :-1, :].reshape(-1, logits.size(-1)),
             labels[:, 1:].reshape(-1),
             ignore_index=-100,
         )
         loss.backward()
+        torch.nn.utils.clip_grad_norm_(trainable, 1.0)
         optimizer.step()
         losses.append(float(loss.item()))
 
