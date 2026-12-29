@@ -41,7 +41,11 @@ def _clean_lora_base_key(param_name: str) -> str:
     return name
 
 
-def extract_lora_deltas(peft_model: Any) -> dict[str, torch.Tensor]:
+def extract_lora_deltas(
+    peft_model: Any,
+    *,
+    dtype: torch.dtype = torch.float32,
+) -> dict[str, torch.Tensor]:
     """Compute effective full-rank weight deltas ``dW = (alpha/r) * (B @ A)`` per target layer.
 
     Handles both ``nn.Linear`` (weight shape ``[out, in]``) and HuggingFace
@@ -71,7 +75,7 @@ def extract_lora_deltas(peft_model: Any) -> dict[str, torch.Tensor]:
             target_shape = tuple(base_mod.weight.shape)
             if tuple(delta.shape) != target_shape and tuple(delta.T.shape) == target_shape:
                 delta = delta.T.contiguous()
-        deltas[clean_key] = delta.cpu()
+        deltas[clean_key] = delta.to(device="cpu", dtype=dtype).contiguous()
     return deltas
 
 
@@ -117,7 +121,10 @@ def merge_averaging(
 ) -> dict[str, torch.Tensor]:
     """Simple uniform 50/50 weight averaging."""
     keys = _assert_same_shapes(lang_deltas, task_deltas)
-    return {k: 0.5 * (lang_deltas[k] + task_deltas[k]) for k in keys}
+    return {
+        k: (0.5 * (lang_deltas[k].float() + task_deltas[k].float())).to(dtype=lang_deltas[k].dtype).contiguous()
+        for k in keys
+    }
 
 
 def merge_task_arithmetic(
@@ -129,7 +136,12 @@ def merge_task_arithmetic(
 ) -> dict[str, torch.Tensor]:
     """Task arithmetic linear combination of language and task deltas."""
     keys = _assert_same_shapes(lang_deltas, task_deltas)
-    return {k: lambda_lang * lang_deltas[k] + lambda_task * task_deltas[k] for k in keys}
+    return {
+        k: (lambda_lang * lang_deltas[k].float() + lambda_task * task_deltas[k].float())
+        .to(dtype=lang_deltas[k].dtype)
+        .contiguous()
+        for k in keys
+    }
 
 
 def _dare_drop(tensor: torch.Tensor, drop_rate: float, gen: torch.Generator) -> torch.Tensor:
@@ -175,7 +187,7 @@ def merge_ties_dare(
         numer = torch.where(m1, t1, torch.zeros_like(t1)) + torch.where(m2, t2, torch.zeros_like(t2))
         denom = m1.float() + m2.float()
         disjoint_mean = torch.where(denom > 0, numer / denom.clamp_min(1.0), torch.zeros_like(numer))
-        merged[k] = (tau * disjoint_mean).contiguous()
+        merged[k] = (tau * disjoint_mean).to(dtype=lang_deltas[k].dtype).contiguous()
     return merged
 
 

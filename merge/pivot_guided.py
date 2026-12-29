@@ -66,7 +66,12 @@ def merge_pivot_guided(
     for k in keys:
         li = extract_layer_index(k)
         w = layer_weights[li] if 0 <= li < len(layer_weights) else 0.5
-        merged[k] = (tau * ((1.0 - w) * lang_deltas[k].float() + w * task_deltas[k].float())).contiguous()
+        out_dtype = lang_deltas[k].dtype
+        merged[k] = (
+            (tau * ((1.0 - w) * lang_deltas[k].float() + w * task_deltas[k].float()))
+            .to(dtype=out_dtype)
+            .contiguous()
+        )
     return merged, layer_weights
 
 
@@ -119,6 +124,7 @@ def tune_pivot_hyperparams(
                 w_max=w_max,
             )
             score = float(score_fn(merged))
+            del merged
             trace.append({"gamma": float(gamma), "tau": float(tau), "dev_score": score, "weights": weights})
             if score > best_score:
                 best_score = score

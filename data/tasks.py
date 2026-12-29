@@ -18,6 +18,7 @@ Verified ungated datasets:
 
 from __future__ import annotations
 
+import gc
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -142,6 +143,7 @@ def load_nli_split(
         selected_indices = fixed_subsample(list(range(len(rows))), max_examples, seed=seed)
         chosen_rows = [(i, rows[i]) for i in selected_indices]
         del payload, rows
+        gc.collect()
         for i, row in chosen_rows:
             label = int(row["label"])
             if label not in {0, 1, 2}:

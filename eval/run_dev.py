@@ -429,11 +429,14 @@ def run_dev_evaluation(
             "qa": {l: load_qa_split(l, "dev", cfg["cache_dir"], max_examples=int(dc["qa_dev_per_lang"]), seed=seeds[0]) for l in (pivot_lang,) + langs},
             "summarization": {l: load_summarization_split(l, "dev", max_examples=int(dc["summ_dev_per_lang"]), seed=seeds[0]) for l in (pivot_lang,) + langs},
         }
+        gc.collect()
         base_fast, base_json = _load_real_base_tok(cfg)
         def _fresh_base_model(seed: int) -> Any:
             m, _, _ = _load_real_model_and_base_tok(cfg, device)
             set_global_seed(seed)
             return m
+
+    delta_dtype = torch.float16 if not cfg.get("offline", False) else torch.float32
 
     ext_tok, _, added_ids, _ = reconstruct_extended_tokenizer(base_json, patch_path)
     ext_fast = to_hf_fast_tokenizer(ext_tok, base_fast)
@@ -545,8 +548,10 @@ def run_dev_evaluation(
                 seed=seed,
                 device=device,
             )
-            d_task_en = extract_lora_deltas(en_task_peft)
+            d_task_en = extract_lora_deltas(en_task_peft, dtype=delta_dtype)
             model = en_task_peft.unload()
+            del en_task_peft
+            gc.collect()
 
             for lang in langs:
                 print(f"[run_dev]   seed={seed} arm={arm} lang={lang}...", flush=True)
@@ -565,8 +570,10 @@ def run_dev_evaluation(
                     seed=seed,
                     device=device,
                 )
-                d_lang = extract_lora_deltas(lang_peft)
+                d_lang = extract_lora_deltas(lang_peft, dtype=delta_dtype)
                 model = lang_peft.unload()
+                del lang_peft
+                gc.collect()
 
                 # Train Indic-only task adapter.
                 ind_train_all = tasks_train["nli"][lang] + tasks_train["qa"][lang] + tasks_train["summarization"][lang]
@@ -583,8 +590,10 @@ def run_dev_evaluation(
                     seed=seed,
                     device=device,
                 )
-                d_task_ind = extract_lora_deltas(ind_task_peft)
+                d_task_ind = extract_lora_deltas(ind_task_peft, dtype=delta_dtype)
                 model = ind_task_peft.unload()
+                del ind_task_peft
+                gc.collect()
 
                 # Compute D2 pivot similarity on DEV pivot split (real & shuffled control).
                 sim_real = compute_pivot_similarity_by_layer(
@@ -619,17 +628,27 @@ def run_dev_evaluation(
                     weight_profiles[lang] = tuned["best"]["weights"]
                     pivot_tuned_hparams[lang] = {"gamma": best_g, "tau": best_t}
 
-                merged_map: dict[str, dict[str, torch.Tensor]] = {
-                    "zero_shot_en": d_task_en,
-                    "indic_only": d_task_ind,
-                    "stacking": merge_stacking(d_lang, d_task_en, lang_modules=stack_lang_mods, task_modules=stack_task_mods),
-                    "averaging": merge_averaging(d_lang, d_task_en),
-                    "task_arithmetic": merge_task_arithmetic(d_lang, d_task_en, lambda_lang=float(mg_cfg["task_arith_lambda_lang"]), lambda_task=float(mg_cfg["task_arith_lambda_task"])),
-                    "ties_dare": merge_ties_dare(d_lang, d_task_en, density=float(mg_cfg["ties_density"]), dare_drop_rate=float(mg_cfg["dare_drop_rate"]), seed=seed),
-                    "pivot_guided": merge_pivot_guided(d_lang, d_task_en, sim_real["scores"], gamma=best_g, tau=best_t, w_min=float(mg_cfg["pivot_w_min"]), w_max=float(mg_cfg["pivot_w_max"]))[0],
-                }
+                # Lazy one-method-at-a-time merge & eval so only ONE dense delta dict lives in RAM.
+                def _build_method_deltas(m_name: str) -> dict[str, torch.Tensor]:
+                    if m_name == "zero_shot_en":
+                        return d_task_en
+                    if m_name == "indic_only":
+                        return d_task_ind
+                    if m_name == "stacking":
+                        return merge_stacking(d_lang, d_task_en, lang_modules=stack_lang_mods, task_modules=stack_task_mods)
+                    if m_name == "averaging":
+                        return merge_averaging(d_lang, d_task_en)
+                    if m_name == "task_arithmetic":
+                        return merge_task_arithmetic(d_lang, d_task_en, lambda_lang=float(mg_cfg["task_arith_lambda_lang"]), lambda_task=float(mg_cfg["task_arith_lambda_task"]))
+                    if m_name == "ties_dare":
+                        return merge_ties_dare(d_lang, d_task_en, density=float(mg_cfg["ties_density"]), dare_drop_rate=float(mg_cfg["dare_drop_rate"]), seed=seed)
+                    if m_name == "pivot_guided":
+                        return merge_pivot_guided(d_lang, d_task_en, sim_real["scores"], gamma=best_g, tau=best_t, w_min=float(mg_cfg["pivot_w_min"]), w_max=float(mg_cfg["pivot_w_max"]))[0]
+                    raise ValueError(f"Unknown method: {m_name}")
 
-                for method_name, deltas in merged_map.items():
+                for method_name in FACTORIAL_METHODS:
+                    print(f"[run_dev]     eval seed={seed} arm={arm} lang={lang} method={method_name}", flush=True)
+                    deltas = _build_method_deltas(method_name)
                     with apply_merged_deltas(model, deltas):
                         ev = _eval_bundle(model, tok_obj, tasks_dev, lang, cfg, device)
                         metrics_rec = {
@@ -689,19 +708,28 @@ def run_dev_evaluation(
                                     "triggers_h4_collapse": ret["triggers_h4_collapse"],
                                 }
                             )
+                    if method_name not in {"zero_shot_en", "indic_only"}:
+                        del deltas
+                    if method_name == "indic_only":
+                        del d_task_ind
+                    gc.collect()
 
                 # Controls & D2 uniform/shuffled ablations (extended arm, seed 0 to keep runtime bounded).
                 if seed_idx == 0 and arm == "extended":
                     d_unif, _ = uniform_pivot_ablation(d_lang, d_task_en, sim_real["scores"], tau=best_t)
-                    d_shuf, _ = merge_pivot_guided(d_lang, d_task_en, sim_shuf["scores"], gamma=best_g, tau=best_t)
                     with apply_merged_deltas(model, d_unif):
                         ablation_tracker.setdefault("uniform_vs_pivot:uniform_gamma0", []).append(
                             _eval_bundle(model, tok_obj, tasks_dev, lang, cfg, device)["composite_mean"]
                         )
+                    del d_unif
+                    gc.collect()
+                    d_shuf, _ = merge_pivot_guided(d_lang, d_task_en, sim_shuf["scores"], gamma=best_g, tau=best_t)
                     with apply_merged_deltas(model, d_shuf):
                         ablation_tracker.setdefault("control:shuffled_pivot", []).append(
                             _eval_bundle(model, tok_obj, tasks_dev, lang, cfg, device)["composite_mean"]
                         )
+                    del d_shuf
+                    gc.collect()
                     ablation_tracker.setdefault("uniform_vs_pivot:pivot_guided", []).append(
                         seed_metrics["extended"]["pivot_guided"][lang][-1]["composite_mean"]
                     )
@@ -709,6 +737,8 @@ def run_dev_evaluation(
                     ablation_tracker.setdefault("control:equal_budget_no_ext", []).append(
                         seed_metrics["original"]["pivot_guided"][lang][-1]["composite_mean"]
                     )
+                del d_lang
+                gc.collect()
 
             # Random embedding init control (seed 0 only).
             if seed_idx == 0 and arm == "extended":
