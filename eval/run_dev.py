@@ -497,7 +497,7 @@ def run_dev_evaluation(
             if arm == "extended":
                 initialize_extended_embeddings(model, base_fast, ext_fast, added_ids, method="subword_mean", seed=seed)
                 # Warm up new embeddings on mixed Indic train pool.
-                mix_ind = [t for l in langs for t in corpora["train"][l][:8]]
+                mix_ind = [t for l in langs for t in corpora["train"][l][:400]]
                 run_embedding_warmup(
                     model, ext_fast, mix_ind, added_ids,
                     num_steps=int(tr_cfg["warmup_steps"]),
@@ -603,7 +603,7 @@ def run_dev_evaluation(
                 # Tune (gamma, tau) on DEV NLI+QA+Summ composite (fast for tiny, bounded grid for full).
                 def _score_delta(deltas: dict[str, torch.Tensor]) -> float:
                     with apply_merged_deltas(model, deltas):
-                        res = evaluate_nli(model, tok_obj, tasks_dev["nli"][lang][: min(8, len(tasks_dev["nli"][lang]))], max_seq_len=int(tr_cfg["max_seq_len"]), device=device)
+                        res = evaluate_nli(model, tok_obj, tasks_dev["nli"][lang][: min(40, len(tasks_dev["nli"][lang]))], max_seq_len=int(tr_cfg["max_seq_len"]), device=device)
                         return float(res["accuracy"])
 
                 tuned = tune_pivot_hyperparams(
@@ -714,7 +714,7 @@ def run_dev_evaluation(
             if seed_idx == 0 and arm == "extended":
                 m_rand = _fresh_base_model(seed)
                 initialize_extended_embeddings(m_rand, base_fast, ext_fast, added_ids, method="random", seed=seed + 77)
-                mix_ind = [t for l in langs for t in corpora["train"][l][:8]]
+                mix_ind = [t for l in langs for t in corpora["train"][l][:400]]
                 run_embedding_warmup(
                     m_rand, ext_fast, mix_ind, added_ids,
                     num_steps=int(tr_cfg["warmup_steps"]),

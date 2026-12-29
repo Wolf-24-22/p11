@@ -110,6 +110,69 @@ def _greedy_generate_text(
     return text
 
 
+@torch.no_grad()
+def _greedy_generate_batch(
+    model: Any,
+    tokenizer: Any,
+    prompts: Sequence[str],
+    *,
+    max_new_tokens: int,
+    max_seq_len: int,
+    device: torch.device,
+    batch_size: int | None = None,
+) -> list[str]:
+    """Batched left-padded greedy decoding on CUDA (single-example path on CPU/mocks)."""
+    if not prompts:
+        return []
+    eff_bs = batch_size if batch_size is not None else (16 if device.type == "cuda" else 1)
+    if eff_bs <= 1 or not hasattr(model, "generate"):
+        return [
+            _greedy_generate_text(
+                model,
+                tokenizer,
+                p,
+                max_new_tokens=max_new_tokens,
+                max_seq_len=max_seq_len,
+                device=device,
+            )
+            for p in prompts
+        ]
+
+    eos_id = getattr(tokenizer, "eos_token_id", None)
+    pad_id = getattr(tokenizer, "pad_token_id", None)
+    if pad_id is None:
+        pad_id = int(eos_id) if eos_id is not None else 0
+    max_prompt = max(1, max_seq_len - max_new_tokens)
+
+    outputs: list[str] = []
+    for start in range(0, len(prompts), eff_bs):
+        chunk = prompts[start : start + eff_bs]
+        encoded = [_encode(tokenizer, p)[-max_prompt:] or [int(pad_id)] for p in chunk]
+        max_len = max(len(ids) for ids in encoded)
+        input_ids = torch.full((len(chunk), max_len), int(pad_id), dtype=torch.long, device=device)
+        attn_mask = torch.zeros((len(chunk), max_len), dtype=torch.long, device=device)
+        for i, ids in enumerate(encoded):
+            # Left-pad so generated tokens all start cleanly at column max_len.
+            offset = max_len - len(ids)
+            input_ids[i, offset:] = torch.tensor(ids, dtype=torch.long, device=device)
+            attn_mask[i, offset:] = 1
+
+        gen_kwargs: dict[str, Any] = {
+            "input_ids": input_ids,
+            "attention_mask": attn_mask,
+            "max_new_tokens": max_new_tokens,
+            "do_sample": False,
+            "pad_token_id": int(pad_id),
+        }
+        if eos_id is not None:
+            gen_kwargs["eos_token_id"] = int(eos_id)
+        out_ids = model.generate(**gen_kwargs)
+        for i in range(len(chunk)):
+            gen_ids = out_ids[i, max_len:].tolist()
+            outputs.append(_decode(tokenizer, gen_ids).split("\n")[0].strip())
+    return outputs
+
+
 def evaluate_nli(
     model: Any,
     tokenizer: Any,
@@ -195,10 +258,15 @@ def evaluate_qa(
     em_vec: list[float] = []
     predictions: list[dict[str, Any]] = []
 
-    for ex in examples:
-        pred = _greedy_generate_text(
-            model, tokenizer, ex.input_text, max_new_tokens=max_new_tokens, max_seq_len=max_seq_len, device=target_device
-        )
+    preds = _greedy_generate_batch(
+        model,
+        tokenizer,
+        [ex.input_text for ex in examples],
+        max_new_tokens=max_new_tokens,
+        max_seq_len=max_seq_len,
+        device=target_device,
+    )
+    for ex, pred in zip(examples, preds):
         refs = ex.answers if ex.answers else (ex.target_text.strip(),)
         norm_p = normalize_for_qa_eval(pred, lang=ex.lang)
         em = max(1.0 if norm_p == normalize_for_qa_eval(r, lang=ex.lang) else 0.0 for r in refs)
@@ -342,10 +410,15 @@ def evaluate_summarization(
     rl_vec: list[float] = []
     predictions: list[dict[str, Any]] = []
 
-    for ex in examples:
-        pred = _greedy_generate_text(
-            model, tokenizer, ex.input_text, max_new_tokens=max_new_tokens, max_seq_len=max_seq_len, device=target_device
-        )
+    preds = _greedy_generate_batch(
+        model,
+        tokenizer,
+        [ex.input_text for ex in examples],
+        max_new_tokens=max_new_tokens,
+        max_seq_len=max_seq_len,
+        device=target_device,
+    )
+    for ex, pred in zip(examples, preds):
         ref = ex.answers[0] if ex.answers else ex.target_text.strip()
         chrf = compute_chrf_pp(pred, ref, lang=ex.lang)
         rl = compute_rouge_l(pred, ref, lang=ex.lang)

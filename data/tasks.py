@@ -261,24 +261,51 @@ def load_summarization_split(
     seed: int = 42,
     allow_test: bool = False,
 ) -> list[TaskExample]:
-    """Load XL-Sum summarization examples via the ungated Parquet conversion branch."""
+    """Load XL-Sum summarization examples directly from Parquet via ``hf_hub_download``."""
     if split == "test" and not allow_test:
         raise PermissionError("Summarization test split is locked until after Phase 7 freeze and H3 resume.")
 
-    from datasets import load_dataset
+    import pyarrow.parquet as pq
 
     cfg_name = XLSUM_LANG_MAP[lang]
     hf_split = {"train": "train", "dev": "validation", "test": "test"}[split]
-    ds = load_dataset("csebuetnlp/xlsum", cfg_name, split=hf_split, revision="refs/convert/parquet")
+    filename = f"{cfg_name}/{hf_split}/0000.parquet"
+    try:
+        pq_path = hf_hub_download(
+            repo_id="csebuetnlp/xlsum",
+            filename=filename,
+            repo_type="dataset",
+            revision="refs/convert/parquet",
+        )
+        tbl = pq.read_table(pq_path, columns=["id", "text", "summary"])
+    except Exception as e:
+        msg = str(e)
+        if "401" in msg or "403" in msg or "gated" in msg.lower():
+            raise DatasetAccessError(f"[H1] Gated/auth error on csebuetnlp/xlsum/{filename}: {e}") from e
+        raise DatasetAccessError(f"[H1] Failed to load csebuetnlp/xlsum/{filename}: {e}") from e
+
+    # Subsample indices BEFORE Unicode normalization so RAM stays low on Colab.
+    valid_indices: list[int] = []
+    texts_col = tbl["text"]
+    summs_col = tbl["summary"]
+    ids_col = tbl["id"]
+    for i in range(tbl.num_rows):
+        t_val = texts_col[i].as_py()
+        s_val = summs_col[i].as_py()
+        if t_val and s_val:
+            valid_indices.append(i)
+    selected_indices = fixed_subsample(valid_indices, max_examples, seed=seed)
+
     examples: list[TaskExample] = []
-    for i, row in enumerate(ds):
-        article = normalize_text(row["text"], lang=lang, keep_newlines=False)
-        summary = normalize_text(row["summary"], lang=lang, keep_newlines=False)
+    for i in selected_indices:
+        article = normalize_text(str(texts_col[i].as_py()), lang=lang, keep_newlines=False)
+        summary = normalize_text(str(summs_col[i].as_py()), lang=lang, keep_newlines=False)
         if not article or not summary:
             continue
+        row_id = ids_col[i].as_py()
         examples.append(
             TaskExample(
-                example_id=f"summ_{lang}_{split}_{row.get('id', i)}",
+                example_id=f"summ_{lang}_{split}_{row_id if row_id is not None else i}",
                 task="summarization",
                 lang=lang,
                 split=split,
@@ -288,9 +315,7 @@ def load_summarization_split(
                 meta={"source": "csebuetnlp/xlsum", "translated": False},
             )
         )
-        if max_examples is not None and len(examples) >= max_examples * 3:
-            break
-    return fixed_subsample(examples, max_examples, seed=seed)
+    return examples
 
 
 # Authentic offline synthetic task items for CPU smoke tests and pytest.
