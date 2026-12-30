@@ -105,7 +105,8 @@ def evaluate_bpc(
             span_bytes = len(text.encode("utf-8"))
 
         input_ids = torch.tensor([ids], dtype=torch.long, device=target_device)
-        outputs = model(input_ids=input_ids)
+        with torch.amp.autocast("cuda", dtype=torch.float16, enabled=(target_device.type == "cuda")):
+            outputs = model(input_ids=input_ids)
         logits = outputs.logits[:, :-1, :].float()
         targets = input_ids[:, 1:]
         # Sum NLL in nats over all predicted token positions, then convert to bits.

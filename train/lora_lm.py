@@ -121,6 +121,9 @@ def train_lora_language_adapter(
     if pad_id is None:
         pad_id = 0
 
+    use_amp = target_device.type == "cuda"
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
+
     peft_model.train()
     tokens_seen = 0
     for step in range(start_step, num_steps):
@@ -137,15 +140,18 @@ def train_lora_language_adapter(
             tokens_seen += len(ids)
 
         optimizer.zero_grad()
-        logits = peft_model(input_ids=input_ids, attention_mask=attn_mask).logits.float()
-        loss = F.cross_entropy(
-            logits[:, :-1, :].reshape(-1, logits.size(-1)),
-            labels[:, 1:].reshape(-1),
-            ignore_index=-100,
-        )
-        loss.backward()
+        with torch.amp.autocast("cuda", dtype=torch.float16, enabled=use_amp):
+            logits = peft_model(input_ids=input_ids, attention_mask=attn_mask).logits.float()
+            loss = F.cross_entropy(
+                logits[:, :-1, :].reshape(-1, logits.size(-1)),
+                labels[:, 1:].reshape(-1),
+                ignore_index=-100,
+            )
+        scaler.scale(loss).backward()
+        scaler.unscale_(optimizer)
         torch.nn.utils.clip_grad_norm_(trainable, 1.0)
-        optimizer.step()
+        scaler.step(optimizer)
+        scaler.update()
         losses.append(float(loss.item()))
 
         if out_path is not None and ((step + 1) % save_every == 0 or (step + 1) == num_steps):

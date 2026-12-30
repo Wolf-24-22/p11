@@ -50,7 +50,8 @@ def _score_continuation_logprob(
     p = prompt_ids[-max_prompt:]
     full = p + cand_ids
     input_ids = torch.tensor([full], dtype=torch.long, device=device)
-    logits = model(input_ids=input_ids).logits[0].float()
+    with torch.amp.autocast("cuda", dtype=torch.float16, enabled=(device.type == "cuda")):
+        logits = model(input_ids=input_ids).logits[0].float()
     log_probs = F.log_softmax(logits, dim=-1)
     start = len(p) - 1
     total = 0.0
@@ -90,7 +91,8 @@ def _greedy_generate_text(
         }
         if eos_id is not None:
             gen_kwargs["eos_token_id"] = int(eos_id)
-        out_ids = model.generate(**gen_kwargs)
+        with torch.amp.autocast("cuda", dtype=torch.float16, enabled=(device.type == "cuda")):
+            out_ids = model.generate(**gen_kwargs)
         gen_ids = out_ids[0, input_ids.size(1) :].tolist()
     else:
         gen_ids = []
@@ -124,7 +126,7 @@ def _greedy_generate_batch(
     """Batched left-padded greedy decoding on CUDA (single-example path on CPU/mocks)."""
     if not prompts:
         return []
-    eff_bs = batch_size if batch_size is not None else (16 if device.type == "cuda" else 1)
+    eff_bs = batch_size if batch_size is not None else (24 if device.type == "cuda" else 1)
     if eff_bs <= 1 or not hasattr(model, "generate"):
         return [
             _greedy_generate_text(
@@ -166,11 +168,59 @@ def _greedy_generate_batch(
         }
         if eos_id is not None:
             gen_kwargs["eos_token_id"] = int(eos_id)
-        out_ids = model.generate(**gen_kwargs)
+        with torch.amp.autocast("cuda", dtype=torch.float16, enabled=(device.type == "cuda")):
+            out_ids = model.generate(**gen_kwargs)
         for i in range(len(chunk)):
             gen_ids = out_ids[i, max_len:].tolist()
             outputs.append(_decode(tokenizer, gen_ids).split("\n")[0].strip())
     return outputs
+
+
+@torch.no_grad()
+def _score_nli_batch_cuda(
+    model: Any,
+    tokenizer: Any,
+    examples: Sequence[TaskExample],
+    max_seq_len: int,
+    device: torch.device,
+    batch_size: int = 24,
+) -> list[list[float]]:
+    """Fast batched right-padded NLI candidate log-probability scoring on CUDA."""
+    pad_id = getattr(tokenizer, "pad_token_id", None)
+    if pad_id is None:
+        eos_id = getattr(tokenizer, "eos_token_id", None)
+        pad_id = int(eos_id) if eos_id is not None else 0
+
+    flat_items: list[tuple[int, int, list[int], int, int]] = []
+    out_scores: list[list[float]] = [[float("-inf")] * len(ex.choices) for ex in examples]
+    for ex_idx, ex in enumerate(examples):
+        p_ids = _encode(tokenizer, ex.input_text)
+        for ch_idx, ch in enumerate(ex.choices):
+            c_ids = _encode(tokenizer, ch)
+            if not c_ids:
+                continue
+            max_prompt = max(1, max_seq_len - len(c_ids))
+            p = p_ids[-max_prompt:]
+            flat_items.append((ex_idx, ch_idx, p + c_ids, len(p), len(c_ids)))
+
+    for start in range(0, len(flat_items), batch_size):
+        chunk = flat_items[start : start + batch_size]
+        max_len = max(len(item[2]) for item in chunk)
+        input_ids = torch.full((len(chunk), max_len), int(pad_id), dtype=torch.long, device=device)
+        attn_mask = torch.zeros((len(chunk), max_len), dtype=torch.long, device=device)
+        for i, (_, _, full, _, _) in enumerate(chunk):
+            input_ids[i, : len(full)] = torch.tensor(full, dtype=torch.long, device=device)
+            attn_mask[i, : len(full)] = 1
+        with torch.amp.autocast("cuda", dtype=torch.float16, enabled=(device.type == "cuda")):
+            logits = model(input_ids=input_ids, attention_mask=attn_mask).logits.float()
+        log_probs = F.log_softmax(logits, dim=-1)
+        for i, (ex_idx, ch_idx, full, p_len, c_len) in enumerate(chunk):
+            pos_start = p_len - 1
+            total = 0.0
+            for offset in range(c_len):
+                total += float(log_probs[i, pos_start + offset, full[p_len + offset]].item())
+            out_scores[ex_idx][ch_idx] = total
+    return out_scores
 
 
 def evaluate_nli(
@@ -189,12 +239,18 @@ def evaluate_nli(
     correct_vec: list[float] = []
     predictions: list[dict[str, Any]] = []
 
-    for ex in examples:
-        p_ids = _encode(tokenizer, ex.input_text)
-        scores = [
-            _score_continuation_logprob(model, p_ids, _encode(tokenizer, ch), max_seq_len, target_device)
-            for ch in ex.choices
+    if target_device.type == "cuda" and examples:
+        all_scores = _score_nli_batch_cuda(model, tokenizer, examples, max_seq_len, target_device)
+    else:
+        all_scores = [
+            [
+                _score_continuation_logprob(model, _encode(tokenizer, ex.input_text), _encode(tokenizer, ch), max_seq_len, target_device)
+                for ch in ex.choices
+            ]
+            for ex in examples
         ]
+
+    for ex, scores in zip(examples, all_scores):
         pred = int(max(range(len(scores)), key=lambda i: scores[i]))
         gold = int(ex.label_idx if ex.label_idx is not None else 0)
         is_ok = 1.0 if pred == gold else 0.0

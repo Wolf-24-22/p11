@@ -495,8 +495,43 @@ def run_dev_evaluation(
             arm: {m: {} for m in FACTORIAL_METHODS} for arm in ("original", "extended")
         }
         for arm, tok_obj in [("original", base_fast), ("extended", ext_fast)]:
+            arm_cache = out_root / f"seed_{seed}_arm_{arm}_cache.json"
+            if arm_cache.exists():
+                print(f"[run_dev] seed={seed} arm={arm} loaded from cache, skipping...", flush=True)
+                ac = json.loads(arm_cache.read_text(encoding="utf-8"))
+                for m in FACTORIAL_METHODS:
+                    for lang in langs:
+                        seed_vecs[arm][m][lang].append(ac["vecs"][m][lang])
+                        seed_metrics[arm][m][lang].append(ac["metrics"][m][lang])
+                        this_seed_vecs[arm][m][lang] = ac["vecs"][m][lang]
+                        this_seed_metrics[arm][m][lang] = ac["metrics"][m][lang]
+                if seed_idx == 0 and ac.get("arm_extras"):
+                    ae = ac["arm_extras"]
+                    for lang, sys_map in ae.get("gen_outputs", {}).items():
+                        gen_outputs_by_lang_sys[lang].update(sys_map)
+                    failure_rows.extend(ae.get("failure_rows", []))
+                    pivot_curves.update(ae.get("pivot_curves", {}))
+                    weight_profiles.update(ae.get("weight_profiles", {}))
+                    pivot_tuned_hparams.update(ae.get("pivot_tuned_hparams", {}))
+                    for k, vals in ae.get("ablation_tracker", {}).items():
+                        ablation_tracker.setdefault(k, []).extend(vals)
+                    if ae.get("en_baseline_ref"):
+                        en_baseline_ref = ae["en_baseline_ref"]
+                    en_retention_rows.extend(ae.get("en_retention_rows", []))
+                    eff_rows.extend(ae.get("eff_rows", []))
+                continue
+
             print(f"[run_dev] seed={seed} ({seed_idx + 1}/{len(seeds)}) | arm={arm} starting...", flush=True)
             model = _fresh_base_model(seed)
+            arm_gen_outputs: dict[str, dict[str, list[dict[str, Any]]]] = {l: {} for l in langs}
+            arm_failure_rows: list[dict[str, Any]] = []
+            arm_pivot_curves: dict[str, Any] = {}
+            arm_weight_profiles: dict[str, list[float]] = {}
+            arm_pivot_tuned: dict[str, dict[str, Any]] = {}
+            arm_ablations: dict[str, list[float]] = {}
+            arm_en_base_ref: dict[str, float] = {}
+            arm_en_ret_rows: list[dict[str, Any]] = []
+            arm_eff_rows: list[dict[str, Any]] = []
             if arm == "extended":
                 initialize_extended_embeddings(model, base_fast, ext_fast, added_ids, method="subword_mean", seed=seed)
                 # Warm up new embeddings on mixed Indic train pool.
@@ -521,6 +556,7 @@ def run_dev_evaluation(
                     "summ_chrf_pp": en_eval["summ_chrf_pp"],
                     "en_bpc": en_bpc,
                 }
+                arm_en_base_ref = dict(en_baseline_ref)
             if seed_idx == 0:
                 for l in (pivot_lang,) + langs:
                     ef = measure_efficiency(
@@ -532,6 +568,7 @@ def run_dev_evaluation(
                     )
                     ef["tokenizer_arm"] = arm
                     eff_rows.append(ef)
+                    arm_eff_rows.append(ef)
 
             # Train shared English task adapter (NLI + QA + summarization combined for compact T4 budget).
             en_train_all = tasks_train["nli"][pivot_lang] + tasks_train["qa"][pivot_lang] + tasks_train["summarization"][pivot_lang]
@@ -608,6 +645,7 @@ def run_dev_evaluation(
                 )
                 if seed_idx == 0 and arm == "extended":
                     pivot_curves[lang] = {"real": sim_real, "shuffled": sim_shuf}
+                    arm_pivot_curves[lang] = {"real": sim_real, "shuffled": sim_shuf}
 
                 # Tune (gamma, tau) on DEV NLI+QA+Summ composite (fast for tiny, bounded grid for full).
                 def _score_delta(deltas: dict[str, torch.Tensor]) -> float:
@@ -627,6 +665,8 @@ def run_dev_evaluation(
                 if seed_idx == 0 and arm == "extended":
                     weight_profiles[lang] = tuned["best"]["weights"]
                     pivot_tuned_hparams[lang] = {"gamma": best_g, "tau": best_t}
+                    arm_weight_profiles[lang] = tuned["best"]["weights"]
+                    arm_pivot_tuned[lang] = {"gamma": best_g, "tau": best_t}
 
                 # Lazy one-method-at-a-time merge & eval so only ONE dense delta dict lives in RAM.
                 def _build_method_deltas(m_name: str) -> dict[str, torch.Tensor]:
@@ -666,21 +706,22 @@ def run_dev_evaluation(
                         this_seed_metrics[arm][method_name][lang] = metrics_rec
                         if seed_idx == 0 and method_name in {"zero_shot_en", "averaging", "ties_dare", "pivot_guided"}:
                             gen_outputs_by_lang_sys[lang][f"{arm}__{method_name}"] = ev["summ_preds"]
+                            arm_gen_outputs[lang][f"{arm}__{method_name}"] = ev["summ_preds"]
                         if seed_idx == 0 and arm == "extended" and method_name == "pivot_guided":
                             # Capture up to 3 lowest-scoring summarization outputs per language for failure gallery.
                             worst = sorted(ev["summ_preds"], key=lambda r: r["score"])[:3]
                             for wrow in worst:
-                                failure_rows.append(
-                                    {
-                                        "lang": lang,
-                                        "task": "summarization",
-                                        "system": f"{arm}__{method_name}",
-                                        "example_id": wrow["example_id"],
-                                        "chrf_pp": round(wrow["score"], 2),
-                                        "gold": wrow["gold"][:120],
-                                        "prediction": wrow["pred"][:120],
-                                    }
-                                )
+                                frow = {
+                                    "lang": lang,
+                                    "task": "summarization",
+                                    "system": f"{arm}__{method_name}",
+                                    "example_id": wrow["example_id"],
+                                    "chrf_pp": round(wrow["score"], 2),
+                                    "gold": wrow["gold"][:120],
+                                    "prediction": wrow["pred"][:120],
+                                }
+                                failure_rows.append(frow)
+                                arm_failure_rows.append(frow)
                             # English retention check for extended pivot_guided.
                             en_cand = _eval_bundle(model, tok_obj, tasks_dev, pivot_lang, cfg, device)
                             en_bpc_c = evaluate_bpc(model, tok_obj, corpora["dev"][pivot_lang], max_seq_len=int(tr_cfg["max_seq_len"]), device=device)["bpc"]
@@ -695,19 +736,19 @@ def run_dev_evaluation(
                                 max_nlu_drop_pp=float(cfg["eval"]["retention"]["max_nlu_drop_pp"]),
                                 max_bpc_increase=float(cfg["eval"]["retention"]["max_bpc_increase"]),
                             )
-                            en_retention_rows.append(
-                                {
-                                    "tokenizer_arm": arm,
-                                    "method": method_name,
-                                    "lang_adapter": lang,
-                                    "en_nli_acc": round(en_cand["nli_acc"], 4),
-                                    "en_qa_f1": round(en_cand["qa_f1"], 4),
-                                    "en_summ_chrf_pp": round(en_cand["summ_chrf_pp"], 2),
-                                    "en_bpc": round(en_bpc_c, 4),
-                                    "passed_retention": ret["passed_retention"],
-                                    "triggers_h4_collapse": ret["triggers_h4_collapse"],
-                                }
-                            )
+                            rrow = {
+                                "tokenizer_arm": arm,
+                                "method": method_name,
+                                "lang_adapter": lang,
+                                "en_nli_acc": round(en_cand["nli_acc"], 4),
+                                "en_qa_f1": round(en_cand["qa_f1"], 4),
+                                "en_summ_chrf_pp": round(en_cand["summ_chrf_pp"], 2),
+                                "en_bpc": round(en_bpc_c, 4),
+                                "passed_retention": ret["passed_retention"],
+                                "triggers_h4_collapse": ret["triggers_h4_collapse"],
+                            }
+                            en_retention_rows.append(rrow)
+                            arm_en_ret_rows.append(rrow)
                     if method_name not in {"zero_shot_en", "indic_only"}:
                         del deltas
                     if method_name == "indic_only":
@@ -718,30 +759,39 @@ def run_dev_evaluation(
                 if seed_idx == 0 and arm == "extended":
                     d_unif, _ = uniform_pivot_ablation(d_lang, d_task_en, sim_real["scores"], tau=best_t)
                     with apply_merged_deltas(model, d_unif):
-                        ablation_tracker.setdefault("uniform_vs_pivot:uniform_gamma0", []).append(
-                            _eval_bundle(model, tok_obj, tasks_dev, lang, cfg, device)["composite_mean"]
-                        )
+                        v_unif = _eval_bundle(model, tok_obj, tasks_dev, lang, cfg, device)["composite_mean"]
+                        ablation_tracker.setdefault("uniform_vs_pivot:uniform_gamma0", []).append(v_unif)
+                        arm_ablations.setdefault("uniform_vs_pivot:uniform_gamma0", []).append(v_unif)
                     del d_unif
                     gc.collect()
                     d_shuf, _ = merge_pivot_guided(d_lang, d_task_en, sim_shuf["scores"], gamma=best_g, tau=best_t)
                     with apply_merged_deltas(model, d_shuf):
-                        ablation_tracker.setdefault("control:shuffled_pivot", []).append(
-                            _eval_bundle(model, tok_obj, tasks_dev, lang, cfg, device)["composite_mean"]
-                        )
+                        v_shuf = _eval_bundle(model, tok_obj, tasks_dev, lang, cfg, device)["composite_mean"]
+                        ablation_tracker.setdefault("control:shuffled_pivot", []).append(v_shuf)
+                        arm_ablations.setdefault("control:shuffled_pivot", []).append(v_shuf)
                     del d_shuf
                     gc.collect()
-                    ablation_tracker.setdefault("uniform_vs_pivot:pivot_guided", []).append(
-                        seed_metrics["extended"]["pivot_guided"][lang][-1]["composite_mean"]
-                    )
+                    v_pg = seed_metrics["extended"]["pivot_guided"][lang][-1]["composite_mean"]
+                    ablation_tracker.setdefault("uniform_vs_pivot:pivot_guided", []).append(v_pg)
+                    arm_ablations.setdefault("uniform_vs_pivot:pivot_guided", []).append(v_pg)
                 if seed_idx == 0 and arm == "original":
-                    ablation_tracker.setdefault("control:equal_budget_no_ext", []).append(
-                        seed_metrics["original"]["pivot_guided"][lang][-1]["composite_mean"]
-                    )
+                    v_eq = seed_metrics["original"]["pivot_guided"][lang][-1]["composite_mean"]
+                    ablation_tracker.setdefault("control:equal_budget_no_ext", []).append(v_eq)
+                    arm_ablations.setdefault("control:equal_budget_no_ext", []).append(v_eq)
                 del d_lang
                 gc.collect()
 
+            # Free primary model AND task delta BEFORE allocating m_rand so two models
+            # never occupy GPU VRAM simultaneously on a 15 GB T4!
+            del model
+            del d_task_en
+            gc.collect()
+            if device.type == "cuda":
+                torch.cuda.empty_cache()
+
             # Random embedding init control (seed 0 only).
             if seed_idx == 0 and arm == "extended":
+                print(f"[run_dev]   seed={seed} random_embed_init + english_share ablation...", flush=True)
                 m_rand = _fresh_base_model(seed)
                 initialize_extended_embeddings(m_rand, base_fast, ext_fast, added_ids, method="random", seed=seed + 77)
                 mix_ind = [t for l in langs for t in corpora["train"][l][:400]]
@@ -755,9 +805,9 @@ def run_dev_evaluation(
                     device=device,
                 )
                 for l in langs:
-                    ablation_tracker.setdefault("control:random_embed_init", []).append(
-                        _eval_bundle(m_rand, ext_fast, tasks_dev, l, cfg, device)["composite_mean"]
-                    )
+                    v_rnd = _eval_bundle(m_rand, ext_fast, tasks_dev, l, cfg, device)["composite_mean"]
+                    ablation_tracker.setdefault("control:random_embed_init", []).append(v_rnd)
+                    arm_ablations.setdefault("control:random_embed_init", []).append(v_rnd)
                 # English share ablation on first Indic language.
                 for es in tr_cfg["english_share_ablation"]:
                     lp, _ = train_lora_language_adapter(
@@ -773,16 +823,39 @@ def run_dev_evaluation(
                         seed=seed,
                         device=device,
                     )
-                    ablation_tracker.setdefault(f"english_share:{es:.2f}", []).append(
-                        evaluate_bpc(lp, ext_fast, corpora["dev"][langs[0]], max_seq_len=int(tr_cfg["max_seq_len"]), device=device)["bpc"]
-                    )
+                    bpc_es = evaluate_bpc(lp, ext_fast, corpora["dev"][langs[0]], max_seq_len=int(tr_cfg["max_seq_len"]), device=device)["bpc"]
+                    ablation_tracker.setdefault(f"english_share:{es:.2f}", []).append(bpc_es)
+                    arm_ablations.setdefault(f"english_share:{es:.2f}", []).append(bpc_es)
                     m_rand = lp.unload()
+                    del lp
+                    gc.collect()
+                    if device.type == "cuda":
+                        torch.cuda.empty_cache()
                 del m_rand
+                gc.collect()
+                if device.type == "cuda":
+                    torch.cuda.empty_cache()
 
-            del model
-            gc.collect()
-            if device.type == "cuda":
-                torch.cuda.empty_cache()
+            arm_payload: dict[str, Any] = {
+                "seed": seed,
+                "arm": arm,
+                "vecs": this_seed_vecs[arm],
+                "metrics": this_seed_metrics[arm],
+            }
+            if seed_idx == 0:
+                arm_payload["arm_extras"] = {
+                    "gen_outputs": arm_gen_outputs,
+                    "failure_rows": arm_failure_rows,
+                    "pivot_curves": arm_pivot_curves,
+                    "weight_profiles": arm_weight_profiles,
+                    "pivot_tuned_hparams": arm_pivot_tuned,
+                    "ablation_tracker": arm_ablations,
+                    "en_baseline_ref": arm_en_base_ref,
+                    "en_retention_rows": arm_en_ret_rows,
+                    "eff_rows": arm_eff_rows,
+                }
+            save_json_with_meta(arm_cache, arm_payload, mode=mode, git_hash=git_hash)
+            print(f"[run_dev] seed={seed} arm={arm} DONE & checkpointed!", flush=True)
 
         seed_payload: dict[str, Any] = {
             "seed": seed,

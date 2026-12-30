@@ -90,7 +90,8 @@ def extract_layer_representations(
     for text in texts:
         ids = _encode_ids(tokenizer, text, max_seq_len)
         input_ids = torch.tensor([ids], dtype=torch.long, device=target_device)
-        out = model(input_ids=input_ids, output_hidden_states=True)
+        with torch.amp.autocast("cuda", dtype=torch.float16, enabled=(target_device.type == "cuda")):
+            out = model(input_ids=input_ids, output_hidden_states=True)
         # Skip index 0 (raw input embeddings); keep transformer block outputs 1..L.
         hidden_layers = out.hidden_states[1:]
         if per_layer is None:

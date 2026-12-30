@@ -118,6 +118,9 @@ def train_task_adapter(
         }
     )
 
+    use_amp = target_device.type == "cuda"
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
+
     rng = random.Random(seed)
     peft_model.train()
     for step in range(start_step, num_steps):
@@ -134,15 +137,18 @@ def train_task_adapter(
             labels[i, : len(ids)] = l_t
 
         optimizer.zero_grad()
-        logits = peft_model(input_ids=input_ids, attention_mask=attn_mask).logits.float()
-        loss = F.cross_entropy(
-            logits[:, :-1, :].reshape(-1, logits.size(-1)),
-            labels[:, 1:].reshape(-1),
-            ignore_index=-100,
-        )
-        loss.backward()
+        with torch.amp.autocast("cuda", dtype=torch.float16, enabled=use_amp):
+            logits = peft_model(input_ids=input_ids, attention_mask=attn_mask).logits.float()
+            loss = F.cross_entropy(
+                logits[:, :-1, :].reshape(-1, logits.size(-1)),
+                labels[:, 1:].reshape(-1),
+                ignore_index=-100,
+            )
+        scaler.scale(loss).backward()
+        scaler.unscale_(optimizer)
         torch.nn.utils.clip_grad_norm_(trainable, 1.0)
-        optimizer.step()
+        scaler.step(optimizer)
+        scaler.update()
         losses.append(float(loss.item()))
 
         if out_path is not None and ((step + 1) % save_every == 0 or (step + 1) == num_steps):

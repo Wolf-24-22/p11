@@ -152,6 +152,9 @@ def run_embedding_warmup(
     if pad_id is None:
         pad_id = 0
 
+    use_amp = target_device.type == "cuda"
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
+
     model.train()
     try:
         for step in range(start_step, num_steps):
@@ -168,15 +171,18 @@ def run_embedding_warmup(
                 labels[i, : len(ids)] = t
 
             optimizer.zero_grad()
-            logits = model(input_ids=input_ids, attention_mask=attn_mask).logits.float()
-            loss = F.cross_entropy(
-                logits[:, :-1, :].reshape(-1, logits.size(-1)),
-                labels[:, 1:].reshape(-1),
-                ignore_index=-100,
-            )
-            loss.backward()
+            with torch.amp.autocast("cuda", dtype=torch.float16, enabled=use_amp):
+                logits = model(input_ids=input_ids, attention_mask=attn_mask).logits.float()
+                loss = F.cross_entropy(
+                    logits[:, :-1, :].reshape(-1, logits.size(-1)),
+                    labels[:, 1:].reshape(-1),
+                    ignore_index=-100,
+                )
+            scaler.scale(loss).backward()
+            scaler.unscale_(optimizer)
             torch.nn.utils.clip_grad_norm_(params_to_opt, 1.0)
-            optimizer.step()
+            scaler.step(optimizer)
+            scaler.update()
             loss_val = float(loss.item())
             losses.append(loss_val)
 
