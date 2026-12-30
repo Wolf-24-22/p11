@@ -172,7 +172,10 @@ def run_embedding_warmup(
 
             optimizer.zero_grad()
             with torch.amp.autocast("cuda", dtype=torch.float16, enabled=use_amp):
-                logits = model(input_ids=input_ids, attention_mask=attn_mask).logits.float()
+                try:
+                    logits = model(input_ids=input_ids, attention_mask=attn_mask, use_cache=False).logits.float()
+                except TypeError:
+                    logits = model(input_ids=input_ids, attention_mask=attn_mask).logits.float()
                 loss = F.cross_entropy(
                     logits[:, :-1, :].reshape(-1, logits.size(-1)),
                     labels[:, 1:].reshape(-1),

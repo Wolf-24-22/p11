@@ -141,7 +141,10 @@ def train_lora_language_adapter(
 
         optimizer.zero_grad()
         with torch.amp.autocast("cuda", dtype=torch.float16, enabled=use_amp):
-            logits = peft_model(input_ids=input_ids, attention_mask=attn_mask).logits.float()
+            try:
+                logits = peft_model(input_ids=input_ids, attention_mask=attn_mask, use_cache=False).logits.float()
+            except TypeError:
+                logits = peft_model(input_ids=input_ids, attention_mask=attn_mask).logits.float()
             loss = F.cross_entropy(
                 logits[:, :-1, :].reshape(-1, logits.size(-1)),
                 labels[:, 1:].reshape(-1),

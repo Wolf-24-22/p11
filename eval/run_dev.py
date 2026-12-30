@@ -589,6 +589,8 @@ def run_dev_evaluation(
             model = en_task_peft.unload()
             del en_task_peft
             gc.collect()
+            if device.type == "cuda":
+                torch.cuda.empty_cache()
 
             for lang in langs:
                 print(f"[run_dev]   seed={seed} arm={arm} lang={lang}...", flush=True)
@@ -611,6 +613,8 @@ def run_dev_evaluation(
                 model = lang_peft.unload()
                 del lang_peft
                 gc.collect()
+                if device.type == "cuda":
+                    torch.cuda.empty_cache()
 
                 # Train Indic-only task adapter.
                 ind_train_all = tasks_train["nli"][lang] + tasks_train["qa"][lang] + tasks_train["summarization"][lang]
@@ -631,6 +635,8 @@ def run_dev_evaluation(
                 model = ind_task_peft.unload()
                 del ind_task_peft
                 gc.collect()
+                if device.type == "cuda":
+                    torch.cuda.empty_cache()
 
                 # Compute D2 pivot similarity on DEV pivot split (real & shuffled control).
                 sim_real = compute_pivot_similarity_by_layer(

@@ -50,13 +50,18 @@ def _score_continuation_logprob(
     p = prompt_ids[-max_prompt:]
     full = p + cand_ids
     input_ids = torch.tensor([full], dtype=torch.long, device=device)
-    with torch.amp.autocast("cuda", dtype=torch.float16, enabled=(device.type == "cuda")):
-        logits = model(input_ids=input_ids).logits[0].float()
-    log_probs = F.log_softmax(logits, dim=-1)
     start = len(p) - 1
+    with torch.amp.autocast("cuda", dtype=torch.float16, enabled=(device.type == "cuda")):
+        try:
+            out_logits = model(input_ids=input_ids, use_cache=False).logits[0]
+        except TypeError:
+            out_logits = model(input_ids=input_ids).logits[0]
+    # Slice only the candidate continuation rows before upcasting to fp32.
+    cand_logits = out_logits[start : start + len(cand_ids)].float()
+    log_probs = F.log_softmax(cand_logits, dim=-1)
     total = 0.0
     for offset, tid in enumerate(cand_ids):
-        total += float(log_probs[start + offset, tid].item())
+        total += float(log_probs[offset, tid].item())
     return total
 
 
@@ -126,7 +131,7 @@ def _greedy_generate_batch(
     """Batched left-padded greedy decoding on CUDA (single-example path on CPU/mocks)."""
     if not prompts:
         return []
-    eff_bs = batch_size if batch_size is not None else (24 if device.type == "cuda" else 1)
+    eff_bs = batch_size if batch_size is not None else (12 if device.type == "cuda" else 1)
     if eff_bs <= 1 or not hasattr(model, "generate"):
         return [
             _greedy_generate_text(
@@ -183,9 +188,14 @@ def _score_nli_batch_cuda(
     examples: Sequence[TaskExample],
     max_seq_len: int,
     device: torch.device,
-    batch_size: int = 24,
+    batch_size: int = 8,
 ) -> list[list[float]]:
-    """Fast batched right-padded NLI candidate log-probability scoring on CUDA."""
+    """Fast low-VRAM batched right-padded NLI candidate scoring on CUDA.
+
+    Upcasts and log-softmaxes ONLY the ``c_len`` (1-3) candidate rows per
+    example instead of materializing full-sequence ``[B, T, V]`` fp32 logits
+    (avoids ~6+ GiB spike on Qwen2.5's 151,936 vocab).
+    """
     pad_id = getattr(tokenizer, "pad_token_id", None)
     if pad_id is None:
         eos_id = getattr(tokenizer, "eos_token_id", None)
@@ -212,14 +222,19 @@ def _score_nli_batch_cuda(
             input_ids[i, : len(full)] = torch.tensor(full, dtype=torch.long, device=device)
             attn_mask[i, : len(full)] = 1
         with torch.amp.autocast("cuda", dtype=torch.float16, enabled=(device.type == "cuda")):
-            logits = model(input_ids=input_ids, attention_mask=attn_mask).logits.float()
-        log_probs = F.log_softmax(logits, dim=-1)
+            try:
+                out_logits = model(input_ids=input_ids, attention_mask=attn_mask, use_cache=False).logits
+            except TypeError:
+                out_logits = model(input_ids=input_ids, attention_mask=attn_mask).logits
         for i, (ex_idx, ch_idx, full, p_len, c_len) in enumerate(chunk):
             pos_start = p_len - 1
+            cand_logits = out_logits[i, pos_start : pos_start + c_len].float()
+            cand_lp = F.log_softmax(cand_logits, dim=-1)
             total = 0.0
             for offset in range(c_len):
-                total += float(log_probs[i, pos_start + offset, full[p_len + offset]].item())
+                total += float(cand_lp[offset, full[p_len + offset]].item())
             out_scores[ex_idx][ch_idx] = total
+        del out_logits
     return out_scores
 
 
