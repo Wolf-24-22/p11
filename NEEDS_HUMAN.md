@@ -1,72 +1,34 @@
-# NEEDS HUMAN — H2 (GPU Stage A) + H3 (Native-Speaker Blind Evaluation)
+# NEEDS_HUMAN — Trigger H2 (GPU Stage B: One-Shot Held-Out TEST)
 
-> [!IMPORTANT]
-> Phases 0–6 are complete locally (including the **real CPU Phase 2** tokenizer extension and D1 fertility-balanced intrinsic results in `results/phase2_intrinsic/`).
-> Two human-operated gates are now required before Phase 7 (DEV analysis & protocol freeze) and Phase 8 (one-shot TEST):
-> - **H2**: Run **GPU Stage A** (`train` and `dev` ONLY) on a free Colab or Kaggle **T4 GPU** using `notebooks/stageA_colab.ipynb`.
-> - **H3**: Complete the **two-native-speaker blind evaluation** sheets exported by Stage A for **Hindi (`hi`)**, **Telugu (`te`)**, and **Tamil (`ta`)**.
+## What Is Needed
+Run **one** Colab GPU notebook (`notebooks/stageB_colab.ipynb`) to execute the **frozen, one-shot held-out TEST evaluation** across:
+- Held-out FLORES `devtest` (`1,012` 4-way sentences) intrinsic parity + fixed-T4 efficiency
+- Full frozen `2 x 7` factorial (`3` seeds `{42, 123, 456}`) on held-out `nli_test` (`500`/lang), `qa_test` (`300`/lang), `summ_test` (`200`/lang)
+- Held-out `lm_test` **Bits Per Character (BPC)** (`200` paras/lang) and English retention
+- D2 controls (`uniform_gamma0`, `shuffled_pivot`) using frozen DEV hyperparameters (`hi: (-1.0, 1.0)`, `te: (1.0, 1.4)`, `ta: (-1.0, 1.0)`) — **zero re-tuning on TEST**
 
----
+## Why We Stopped Here
+- Local Windows machine has **no usable GPU**.
+- Phase 7 is **FROZEN** (`docs/PROTOCOL.md`, `STATUS: FROZEN`, `protocol_sha256 = 07f30387349c2537f359cdb6d7ee133f87f3d3b33efa758161c0b95466b36613`).
+- Stage A DEV bundle (`git_hash = 7ac6294d7bb6`) and all 6 completed blind rating sheets (`gemini_sheets_two_pass_llm_judge`, transparently labeled as LLM-judge, not human native speakers) are ingested and committed in Phase 7 (`89a29d3`).
+- Held-out TEST splits MUST be evaluated **ONCE** on the frozen commit.
 
-## Why Stopping Here
-1. Local Windows machine has **no usable GPU** and **~2.2 GB free RAM** — training 3-seed LoRA adapters, embedding warmups, and D2/D3 evaluations on `Qwen/Qwen2.5-0.5B` requires a T4 GPU (H2).
-2. The project protocol requires human fluency/adequacy scoring (`1–5`) on `100` blinded generation outputs per language and verification of `50` automatic task labels per language by **two native speakers** (H3).
-3. Held-out `flores_devtest`, task `test` splits, and `lm_test` remain **strictly untouched** until after H2 + H3 return and Phase 7 freezes `docs/PROTOCOL.md`.
+## Exact Steps (Colab T4 High-RAM)
+1. Open the notebook directly in Google Colab:
+   - `https://colab.research.google.com/github/Wolf-24-22/p11/blob/main/notebooks/stageB_colab.ipynb`
+2. Select **Runtime -> Change runtime type -> T4 GPU** (High-RAM recommended).
+3. Run **Cells 1 to 5** in order:
+   - Cell 1 confirms CUDA GPU.
+   - Cell 2 mounts Google Drive at `MyDrive/p11_stageB_out`.
+   - Cell 3 clones/pulls this exact frozen repo commit and verifies `docs/PROTOCOL.md` SHA-256 matches `results/protocol_freeze.json`.
+   - Cell 4 runs `eval.run_test.run_one_shot_test(...)` (per-seed/per-arm resumable checkpoints on Drive if disconnected before completion; permanently locked once complete).
+   - Cell 5 packages `MyDrive/p11_stageB_out/stageB_bundle.tar.gz` (`< 50 MB`, raw caches excluded, SHA-256 manifest + `test_eval_lock.json` included).
+4. Download `stageB_bundle.tar.gz` from Google Drive and place it at:
+   - `data_cache\stageB_return\stageB_bundle.tar.gz` (or leave it in `Downloads\` and tell me `"done"`).
 
----
-
-## Exact Real Phase 2 Results Already Verified & Ready for Stage A
-From `results/phase2_intrinsic/fertility_curve_dev.csv` (`Qwen/Qwen2.5-0.5B`, FLORES `dev_tune=500`, unseen `dev_eval=497`; `devtest` untouched):
-
-| Strategy | Added | Split | `en` fert | `hi` fert | `te` fert | `ta` fert | Max Parity | Allocation (`hi/te/ta`) |
-|---|---:|---|---:|---:|---:|---:|---:|---|
-| `baseline` | 0 | `dev_tune` | 1.256 | 4.767 | 11.351 | 9.966 | 9.034x | `0 / 0 / 0` |
-| `equal` | 8,000 | `dev_tune` | 1.256 | 1.781 | 2.645 | 2.551 | 2.106x | `2667 / 2667 / 2666` |
-| `fertility_balanced` **(selected)** | **8,000** | `dev_tune` | 1.256 | **2.363** | **2.443** | **2.436** | **1.945x** | **`600 / 4000 / 3400`** |
-| `fertility_balanced` **(selected)** | **8,000** | `dev_eval` | 1.252 | **2.347** | **2.410** | **2.444** | **1.952x** | **`600 / 4000 / 3400`** |
-
-- Telugu tokens/sentence dropped from **184.72 → 39.76** (`-78.5%`), Tamil from **159.88 → 39.07** (`-75.6%`), and Hindi from **116.32 → 57.66** (`-50.4%`) on `dev_tune`.
-- At 8,000 added tokens, `fertility_balanced` brings all three Indic languages to near-identical fertility (`2.36–2.44` tokens/word) and lowers worst-language parity ratio from `9.034x` → **`1.945x`** (beating `equal`'s `2.106x` and `corpus_proportional`'s `2.106x`).
-
----
-
-## Step-by-Step Instructions
-
-### Part 1 — H2: Run GPU Stage A on Free Colab or Kaggle T4
-1. Push this clean git repository (`main` branch, including `results/phase2_intrinsic/selected_extension_patch.json`) to your GitHub repo.
-2. Open **`notebooks/stageA_colab.ipynb`** in Google Colab (`Runtime -> Change runtime type -> T4 GPU`) or Kaggle (`Accelerator -> GPU T4 x2`).
-3. In **Cell 2**, set `REPO_URL` to your GitHub repository URL (if private, add `GH_TOKEN` in Colab Secrets).
-4. Run **Cells 1 through 6** in order (`Run All` works and resumes cleanly from Google Drive if interrupted):
-   - Cell 1 asserts CUDA GPU is active.
-   - Cell 2 mounts Drive, clones the repo, verifies clean `git_hash`, installs `requirements.txt`.
-   - Cell 3 reconstructs & SHA-256-verifies the frozen Phase 2 extended tokenizer (`fertility_balanced`, 8,000 added tokens).
-   - Cell 4 runs the Phase 1f baseline `Qwen/Qwen2.5-0.5B` task-accuracy difficulty check on DEV.
-   - Cell 5 runs resumable 3-seed DEV training & `2 x 7` factorial evaluation (`eval.run_dev --config config/full.yaml`), controls (`random_embed_init`, `equal_budget_no_ext`, `shuffled_pivot`), ablations (`english_share`, `uniform_vs_pivot_weights`), English retention, fixed-T4 efficiency, tables, figures, and blind sheet export.
-   - Cell 6 creates `< 50 MB` **`stageA_bundle.tar.gz`** and copies the 6 blind CSV sheets into `p11_stageA_out/blind_sheets_FOR_NATIVE_SPEAKERS/`.
-5. Download **`stageA_bundle.tar.gz`** locally to:
-   `data_cache\stageA_return\stageA_bundle.tar.gz`
-
-### Part 2 — H3: Two-Native-Speaker Blind Evaluation (`hi`, `te`, `ta`)
-1. Share **ONLY** the 6 CSV files from `blind_sheets_FOR_NATIVE_SPEAKERS/`:
-   - `blind_gen_eval_hi.csv`, `blind_gen_eval_te.csv`, `blind_gen_eval_ta.csv` (100 rows each; rate `rater{1,2}_fluency_1_5` and `rater{1,2}_adequacy_1_5` from `1` to `5`).
-   - `blind_label_check_hi.csv`, `blind_label_check_te.csv`, `blind_label_check_ta.csv` (50 rows each; rate `rater{1,2}_label_correct_0_1` as `0` or `1`).
-2. Follow the exact rubric in **`docs/LABELING_RULE.md`**.
-3. **DO NOT** share or open `audit_key_DO_NOT_SHARE.json`.
-4. Save all 6 completed CSVs locally into:
-   `data_cache\stageA_return\rated_sheets\`
-
----
-
-## Exact PowerShell Resume Command
-Once both `stageA_bundle.tar.gz` and the 6 completed CSV sheets are in place, run:
-
+## Exact Resume Command (PowerShell)
 ```powershell
-$env:PYTHONUTF8 = "1"
-.\.venv\Scripts\python.exe -m eval.stage_a --ingest `
-  --bundle data_cache\stageA_return\stageA_bundle.tar.gz `
-  --sheets data_cache\stageA_return\rated_sheets `
-  --results-dir results
+$env:PYTHONUTF8=1
+.\.venv\Scripts\python.exe -m eval.stage_b --ingest --bundle data_cache\stageB_return\stageB_bundle.tar.gz --results-dir results
 ```
-
-Then resume the conversation with:
-> `Resume Phase 7 (DEV analysis, docs/PROTOCOL.md freeze), Phase 8 (Stage B one-shot TEST notebook), and Phase 9 (final analysis, demo, FINAL_STATUS.md). Stage A bundle and completed H3 blind sheets have been ingested into results/.`
+Then tell me to proceed to **Phase 9** (execute `notebooks/analysis.ipynb` on real `results/`, refresh `demo/app.py`, finalize `README.md` and `FINAL_STATUS.md`).
