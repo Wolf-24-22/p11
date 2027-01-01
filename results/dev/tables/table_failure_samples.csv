@@ -1,0 +1,10 @@
+lang,task,system,example_id,chrf_pp,gold,prediction
+hi,summarization,extended__pivot_guided,summ_hi_dev_140130_kejriwal_press_conference_sr,0.0,दिल्ली सरकार के एक महीना पूरा होने पर प्रेस वार्ता कर रहे दिल्ली के मुख्यमंत्री अरविंद केजरीवाल की वार्ता में कांग्रेस क,
+hi,summarization,extended__pivot_guided,summ_hi_dev_050526_pakistan_iaea,0.0,संयुक्त राष्ट्र परमाणु ऊर्जा एजेंसी (आईएईए) ने पुष्टि की है कि पाकिस्तान ने एक ऐसा परमाणु उपकरण सौंपा है जिससे ईरान के प,
+hi,summarization,extended__pivot_guided,summ_hi_dev_070619_highcommissioner_islamabad,0.07,पाकिस्तान में ब्रिटेन के उच्चायुक्त रॉबर्ट ब्रिंकली ने अंग्रेज़ी भाषा के साहित्यकार सलमान रुश्दी को नाइटहुड के ख़िताब से,"The 1989 film ""Rudolph the Red-Nosed Reindeer"" was directed by John Waters and stars Tom Hanks and Morgan Freeman. The f"
+te,summarization,extended__pivot_guided,summ_te_dev_india-50294005,0.0,బీజేపీ తమిళనాడు విభాగం కొన్ని రోజుల క్రితం తమిళ ప్రాచీన కవి తిరువల్లువర్ చిత్రంతో ఓ ట్వీట్ చేసింది. తిరువల్లువర్ నుదుటిక,100000000000000000000000000000000000000000000000000000000000000
+te,summarization,extended__pivot_guided,summ_te_dev_international-49469706,0.0,ఫాస్ట్ బౌలర్ బుమ్రా చెలరేగడంతో ఆంటిగ్వాలో వెస్టిండీస్‌తో జరుగుతున్న తొలి టెస్టులో భారత్ ఘనవిజయం సాధించింది.,"1999-2000, 2001-2002, 2003-2004, 2005-2006, 2007-2008, 2009-201"
+te,summarization,extended__pivot_guided,summ_te_dev_international-55700618,0.0,బ్రిస్బేన్‌లో జరుగుతున్న ఆస్ట్రేలియా వర్సెస్ భారత్ నాలుగో టెస్టు మ్యాచ్‌లో ఊహంచని పరిణామాలు చోటుచేసుకున్నాయి.,"1999-2000, 2001-2002, 2003-2004, 2005-2006, 2007-2008, 2009-201"
+ta,summarization,extended__pivot_guided,summ_ta_dev_india-50888534,0.0,இன்று (திங்கள்கிழமை) வெளியான ஜார்கண்ட் மாநில சட்டமன்றத் தேர்தலுக்கான முடிவுகளில் வென்று இந்திய தேசிய காங்கிரஸ் - ஜார்கண்,
+ta,summarization,extended__pivot_guided,summ_ta_dev_science-53741261,0.0,"அது அழகாக இருக்கும், எளிதாக அந்தக் காட்சி கிடைக்கும், அது இலவசமானது: எரி நட்சத்திரங்களின் கண்ணைக் கவரும் காட்சிகள் உங்கள",
+ta,summarization,extended__pivot_guided,summ_ta_dev_india-55175524,0.0,"இந்தியாவில் விற்கப்படும் சில வகை தேனில், செயற்கையாக சுவையைக் கூட்ட சீன சர்க்கரை சிரப்பை சில தயாரிப்பாளர்கள் பயன்படுத்துவ",

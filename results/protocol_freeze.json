@@ -1,0 +1,21 @@
+{
+  "protocol_path": "docs/PROTOCOL.md",
+  "protocol_sha256": "07f30387349c2537f359cdb6d7ee133f87f3d3b33efa758161c0b95466b36613",
+  "frozen_at_utc": "2027-01-01T17:20:56+00:00",
+  "stageA_git_hash": "7ac6294d7bb6",
+  "selected_extension_patch_sha256": "b76720dc4b1c1a45ce479dce39372e6cd2339d1220c9e3f2b0a93b0cd70187ba",
+  "frozen_pivot_hparams": {
+    "hi": {
+      "gamma": -1.0,
+      "tau": 1.0
+    },
+    "te": {
+      "gamma": 1.0,
+      "tau": 1.4
+    },
+    "ta": {
+      "gamma": -1.0,
+      "tau": 1.0
+    }
+  }
+}

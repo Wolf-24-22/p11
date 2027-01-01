@@ -102,6 +102,7 @@ def ingest_stage_a_bundle(
     *,
     rated_sheets_dir: str | Path | None = None,
     langs: Sequence[str] = ("hi", "te", "ta"),
+    evaluator_provenance: dict[str, Any] | None = None,
     allow_uncommitted_for_test: bool = False,
 ) -> dict[str, Any]:
     """Verify integrity, leakage, and H4 guards on a returned Stage A bundle, then ingest."""
@@ -161,6 +162,8 @@ def ingest_stage_a_bundle(
         if not key_path.exists():
             raise FileNotFoundError(f"Blinding key missing at {key_path}")
         human_summary = score_human_audit(rated_sheets_dir, key_path, langs=langs)
+        if evaluator_provenance is not None:
+            human_summary["evaluator_provenance"] = evaluator_provenance
         human_out = Path(results_dir) / "stageA_human_eval_summary.json"
         human_out.parent.mkdir(parents=True, exist_ok=True)
         human_out.write_text(json.dumps(human_summary, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -182,14 +185,40 @@ def main() -> None:
     parser.add_argument("--bundle", default="stageA_bundle.tar.gz", help="Bundle tar.gz path.")
     parser.add_argument("--sheets", default=None, help="Directory with completed blind CSV sheets.")
     parser.add_argument("--results-dir", default="results", help="Destination results/ directory.")
+    parser.add_argument("--provenance", default=None, help="Optional evaluator provenance key (e.g. gemini_sheets_two_pass_llm_judge).")
     args = parser.parse_args()
+
+    provenance_map: dict[str, dict[str, Any]] = {
+        "gemini_sheets_two_pass_llm_judge": {
+            "method": "gemini_sheets_two_pass_llm_judge",
+            "is_human_native_speaker": False,
+            "description": (
+                "Two separate Gemini in Google Sheets rating passes (Rater 1 then Rater 2) "
+                "using docs/LABELING_RULE.md rubrics, opted by the project author. Reported "
+                "transparently as LLM-judge agreement and ratings, NOT human native-speaker "
+                "ratings; true dual native-speaker audit remains listed under limitations "
+                "and human-only tasks in FINAL_STATUS.md."
+            ),
+        }
+    }
+    prov_obj = None
+    if args.provenance is not None:
+        if args.provenance in provenance_map:
+            prov_obj = provenance_map[args.provenance]
+        else:
+            prov_obj = {"method": args.provenance, "is_human_native_speaker": False}
 
     if args.package:
         print(json.dumps(package_stage_a_bundle(args.stage_dir, args.bundle), indent=2))
     elif args.ingest:
         print(
             json.dumps(
-                ingest_stage_a_bundle(args.bundle, args.results_dir, rated_sheets_dir=args.sheets),
+                ingest_stage_a_bundle(
+                    args.bundle,
+                    args.results_dir,
+                    rated_sheets_dir=args.sheets,
+                    evaluator_provenance=prov_obj,
+                ),
                 indent=2,
             )
         )

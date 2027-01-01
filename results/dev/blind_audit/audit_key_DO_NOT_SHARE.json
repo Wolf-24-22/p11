@@ -1,0 +1,22 @@
+{
+  "code_to_system": {
+    "SYS_01": "extended__zero_shot_en",
+    "SYS_02": "original__averaging",
+    "SYS_03": "original__ties_dare",
+    "SYS_04": "original__zero_shot_en",
+    "SYS_05": "extended__ties_dare",
+    "SYS_06": "original__pivot_guided",
+    "SYS_07": "extended__averaging",
+    "SYS_08": "extended__pivot_guided"
+  },
+  "system_to_code": {
+    "extended__zero_shot_en": "SYS_01",
+    "original__averaging": "SYS_02",
+    "original__ties_dare": "SYS_03",
+    "original__zero_shot_en": "SYS_04",
+    "extended__ties_dare": "SYS_05",
+    "original__pivot_guided": "SYS_06",
+    "extended__averaging": "SYS_07",
+    "extended__pivot_guided": "SYS_08"
+  }
+}

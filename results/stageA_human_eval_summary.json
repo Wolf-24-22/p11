@@ -1,0 +1,179 @@
+{
+  "generation_agreement_by_lang": {
+    "hi": {
+      "n_rows": 100,
+      "fluency_weighted_kappa": 0.9276886668419668,
+      "fluency_spearman": 0.947284278022088,
+      "adequacy_weighted_kappa": 0.9122807017543859,
+      "adequacy_spearman": 0.9717860280660049
+    },
+    "te": {
+      "n_rows": 100,
+      "fluency_weighted_kappa": 0.7913188647746243,
+      "fluency_spearman": 0.7757183342270615,
+      "adequacy_weighted_kappa": 0.9435665914221218,
+      "adequacy_spearman": 0.9450726919990828
+    },
+    "ta": {
+      "n_rows": 100,
+      "fluency_weighted_kappa": 0.9561249561249561,
+      "fluency_spearman": 0.947793956057823,
+      "adequacy_weighted_kappa": 0.9413420929141249,
+      "adequacy_spearman": 0.9310327946725856
+    }
+  },
+  "pooled_generation_agreement": {
+    "n_rows": 300,
+    "fluency_weighted_kappa": 0.9188159620308499,
+    "fluency_spearman": 0.9027355218783382,
+    "adequacy_weighted_kappa": 0.9289373167915198,
+    "adequacy_spearman": 0.9486944823517599
+  },
+  "label_check_by_lang": {
+    "hi": {
+      "n_rows": 30,
+      "cohen_kappa": 1.0,
+      "percent_agreement": 1.0,
+      "estimated_label_accuracy": 0.7333333333333333
+    },
+    "te": {
+      "n_rows": 30,
+      "cohen_kappa": 1.0,
+      "percent_agreement": 1.0,
+      "estimated_label_accuracy": 0.8666666666666667
+    },
+    "ta": {
+      "n_rows": 30,
+      "cohen_kappa": 1.0,
+      "percent_agreement": 1.0,
+      "estimated_label_accuracy": 0.9
+    }
+  },
+  "unblinded_system_ratings": {
+    "extended__averaging": {
+      "n_ratings": 47,
+      "fluency": {
+        "mean": 1.4042553191489362,
+        "std": 0.7915195750850578,
+        "ci_low": 1.202127659574468,
+        "ci_high": 1.627659574468085
+      },
+      "adequacy": {
+        "mean": 1.3829787234042554,
+        "std": 0.767638713972686,
+        "ci_low": 1.1914893617021276,
+        "ci_high": 1.6063829787234043
+      }
+    },
+    "extended__pivot_guided": {
+      "n_ratings": 34,
+      "fluency": {
+        "mean": 1.2205882352941178,
+        "std": 0.47975966948406373,
+        "ci_low": 1.0735294117647058,
+        "ci_high": 1.3970588235294117
+      },
+      "adequacy": {
+        "mean": 1.1911764705882353,
+        "std": 0.40852109255943403,
+        "ci_low": 1.0735294117647058,
+        "ci_high": 1.338235294117647
+      }
+    },
+    "extended__ties_dare": {
+      "n_ratings": 41,
+      "fluency": {
+        "mean": 1.5975609756097562,
+        "std": 0.916648189022934,
+        "ci_low": 1.3170731707317074,
+        "ci_high": 1.8902439024390243
+      },
+      "adequacy": {
+        "mean": 1.6097560975609757,
+        "std": 0.9585939907095133,
+        "ci_low": 1.329268292682927,
+        "ci_high": 1.9024390243902438
+      }
+    },
+    "extended__zero_shot_en": {
+      "n_ratings": 28,
+      "fluency": {
+        "mean": 1.0,
+        "std": 0.0,
+        "ci_low": 1.0,
+        "ci_high": 1.0
+      },
+      "adequacy": {
+        "mean": 1.0,
+        "std": 0.0,
+        "ci_low": 1.0,
+        "ci_high": 1.0
+      }
+    },
+    "original__averaging": {
+      "n_ratings": 33,
+      "fluency": {
+        "mean": 1.3181818181818181,
+        "std": 0.5276448530110863,
+        "ci_low": 1.1515151515151516,
+        "ci_high": 1.5151515151515151
+      },
+      "adequacy": {
+        "mean": 1.2121212121212122,
+        "std": 0.41514875026728054,
+        "ci_low": 1.0909090909090908,
+        "ci_high": 1.3636363636363635
+      }
+    },
+    "original__pivot_guided": {
+      "n_ratings": 46,
+      "fluency": {
+        "mean": 1.7391304347826086,
+        "std": 0.8282453369408435,
+        "ci_low": 1.5,
+        "ci_high": 1.9782608695652173
+      },
+      "adequacy": {
+        "mean": 1.434782608695652,
+        "std": 0.5121707142933011,
+        "ci_low": 1.2934782608695652,
+        "ci_high": 1.5869565217391304
+      }
+    },
+    "original__ties_dare": {
+      "n_ratings": 43,
+      "fluency": {
+        "mean": 1.6395348837209303,
+        "std": 0.7181787597088973,
+        "ci_low": 1.441860465116279,
+        "ci_high": 1.8604651162790697
+      },
+      "adequacy": {
+        "mean": 1.3837209302325582,
+        "std": 0.4980582450917522,
+        "ci_low": 1.244186046511628,
+        "ci_high": 1.5348837209302326
+      }
+    },
+    "original__zero_shot_en": {
+      "n_ratings": 28,
+      "fluency": {
+        "mean": 1.0714285714285714,
+        "std": 0.3779644730092273,
+        "ci_low": 1.0,
+        "ci_high": 1.2142857142857142
+      },
+      "adequacy": {
+        "mean": 1.0357142857142858,
+        "std": 0.18898223650461365,
+        "ci_low": 1.0,
+        "ci_high": 1.1071428571428572
+      }
+    }
+  },
+  "evaluator_provenance": {
+    "method": "gemini_sheets_two_pass_llm_judge",
+    "is_human_native_speaker": false,
+    "description": "Two separate Gemini in Google Sheets rating passes (Rater 1 then Rater 2) using docs/LABELING_RULE.md rubrics, opted by the project author. Reported transparently as LLM-judge agreement and ratings, NOT human native-speaker ratings; true dual native-speaker audit remains listed under limitations and human-only tasks in FINAL_STATUS.md."
+  }
+}
