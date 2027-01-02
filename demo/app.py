@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import sys
 from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 import pandas as pd
 import streamlit as st
@@ -30,8 +35,8 @@ EXAMPLE_SENTENCES: dict[str, str] = {
 @st.cache_resource
 def load_tokenizer_pair() -> tuple[Tokenizer, Tokenizer, str, dict[str, Any]]:
     """Load cached Qwen2.5-0.5B + Phase 2 extended tokenizer offline (or tiny fallback)."""
-    qwen_path = Path("data_cache/tokenizers/qwen2_5_0_5b_tokenizer.json")
-    real_patch = Path("results/phase2_intrinsic/selected_extension_patch.json")
+    qwen_path = REPO_ROOT / "data_cache/tokenizers/qwen2_5_0_5b_tokenizer.json"
+    real_patch = REPO_ROOT / "results/phase2_intrinsic/selected_extension_patch.json"
     if qwen_path.exists() and real_patch.exists():
         base_json = json.loads(qwen_path.read_text(encoding="utf-8"))
         base_tok = Tokenizer.from_str(json.dumps(base_json))
@@ -40,7 +45,7 @@ def load_tokenizer_pair() -> tuple[Tokenizer, Tokenizer, str, dict[str, Any]]:
 
     base_json = build_tiny_base_tokenizer_json()
     base_tok = Tokenizer.from_str(json.dumps(base_json))
-    smoke_patch = Path("results_smoke/phase2_intrinsic/selected_extension_patch.json")
+    smoke_patch = REPO_ROOT / "results_smoke/phase2_intrinsic/selected_extension_patch.json"
     if smoke_patch.exists():
         ext_tok, _, _, patch = reconstruct_extended_tokenizer(base_json, smoke_patch)
         return base_tok, ext_tok, "Offline tiny BPE fallback (SMOKE - NOT RESULTS)", patch
@@ -49,7 +54,7 @@ def load_tokenizer_pair() -> tuple[Tokenizer, Tokenizer, str, dict[str, Any]]:
 
 @st.cache_data
 def load_csv_if_exists(path_str: str) -> pd.DataFrame | None:
-    p = Path(path_str)
+    p = REPO_ROOT / path_str
     if not p.exists():
         return None
     return pd.read_csv(p, comment="#")
@@ -57,7 +62,7 @@ def load_csv_if_exists(path_str: str) -> pd.DataFrame | None:
 
 @st.cache_data
 def load_json_if_exists(path_str: str) -> dict[str, Any] | None:
-    p = Path(path_str)
+    p = REPO_ROOT / path_str
     if not p.exists():
         return None
     return json.loads(p.read_text(encoding="utf-8"))
@@ -154,7 +159,7 @@ else:
 
 st.divider()
 st.header("Cached evaluation results (from results/)")
-has_test = Path("results/test/test_summary.json").exists()
+has_test = (REPO_ROOT / "results/test/test_summary.json").exists()
 split_view = st.segmented_control(
     "Evaluation split",
     options=["Held-out TEST (Stage B)", "DEV (Stage A)"],
