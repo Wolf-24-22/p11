@@ -54,3 +54,18 @@ Chronological phase log (updated after each phase gate passes).
 - Added `eval/stage_b.py` + `tests/test_stage_b.py` (compact `< 50 MB` SHA-256 packager/ingestor enforcing `protocol_sha256` match, clean `git_hash`, and mirroring `test_eval_lock.json`).
 - Updated `tests/test_run_test.py`, `notebooks/stageB_colab.ipynb` (5 resumable Colab cells), and `NEEDS_HUMAN.md`.
 - **Status: STOPPED at HUMAN-NEEDED trigger H2 (one-shot GPU Stage B TEST run on Colab T4 High-RAM). Local `results/test_eval_lock.json` does NOT exist.**
+
+## 2027-01-02 — Phase 8 (Resume): Stage B One-Shot TEST Bundle Ingest [PASS]
+- Verified & ingested `stageB_bundle.tar.gz` (`0.131 MB`, `21` files, `git_hash=f537b9be4c6f`, `protocol_sha256=07f30387349c2537f359cdb6d7ee133f87f3d3b33efa758161c0b95466b36613`) into `results/test/` and mirrored `results/test_eval_lock.json` (`completed=true`).
+- Key held-out one-shot TEST results:
+  - D1 FLORES `devtest` (1,012 sents): `max_parity 9.0408x -> 1.9574x`, `indic_fertility_std 2.8717 -> 0.0468` (`en 1.2621` unchanged).
+  - Tesla T4 efficiency (`devtest`): effective context `hi 1.96x`, `te 4.19x`, `ta 3.86x`; latency speedups `hi 1.44x`, `te 2.45x`, `ta 2.34x`.
+  - D3 interaction: `winner_changed=true` (`original: stacking 0.2237 -> extended: ties_dare 0.2225`, `spearman_rho=0.6429`, `kendall_tau=0.5238`); 5/6 methods show significant positive interaction (`ties_dare +0.0165 p=0.000`, `task_arithmetic +0.0126 p=0.000`, `averaging +0.0142 p=0.002`, `indic_only +0.0177 p=0.015`, `pivot_guided +0.0094 p=0.033`).
+  - LM BPC (`lm_test`): `te` improved (`3.0112 -> 2.9000`); `en 0.9141 -> 0.9470`, `hi 2.0524 -> 2.3854`, `ta 2.2444 -> 2.4008`.
+  - English retention: `triggers_h4_collapse=false`; `te` passed strict retention, `hi` (`-4.0 pp` NLI) and `ta` (`-2.2 pp` NLI) slightly exceeded the strict `2.0 pp` drop limit while QA F1 jumped (`0.5323 -> 0.6986–0.7060`).
+  - D2 controls (seed 0, extended): `pivot_guided 0.1588`, `uniform_gamma0 0.1650`, `shuffled_pivot 0.1659` (honest mixed/null finding reported transparently).
+
+## 2027-01-02 — Phase 9: Final Analysis, Offline Demo & Documentation [PASS — FINISHED]
+- Upgraded & executed all 9 code cells of `notebooks/analysis.ipynb` reading strictly from `results/` (9 PNG figures embedded, protocol-hash assertions passing, `nbformat.validate` OK).
+- Refreshed `demo/app.py` (offline Streamlit 1.69 comparator with Held-out TEST / DEV toggle, `alt=` accessibility, zero `use_container_width`).
+- Finalized `README.md`, `FINAL_STATUS.md`, `NEEDS_HUMAN.md`, and `STATUS.md`; kept `docs/RELATED_WORK.md` strictly as a student TODO stub.

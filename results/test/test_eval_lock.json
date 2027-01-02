@@ -1,0 +1,9 @@
+{
+  "timestamp_utc": "2027-01-01T23:21:37+00:00",
+  "mode": "real",
+  "git_hash": "f537b9be4c6f",
+  "protocol_sha256": "07f30387349c2537f359cdb6d7ee133f87f3d3b33efa758161c0b95466b36613",
+  "locked": true,
+  "completed": true,
+  "reason": "One-shot TEST evaluation completed."
+}

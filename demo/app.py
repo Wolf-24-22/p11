@@ -1,4 +1,4 @@
-"""Offline Streamlit demo comparing original vs fertility-aligned extended tokenizers."""
+"""Offline Streamlit demo comparing original vs fertility-aligned extended tokenizers and cached results."""
 
 from __future__ import annotations
 
@@ -55,6 +55,14 @@ def load_csv_if_exists(path_str: str) -> pd.DataFrame | None:
     return pd.read_csv(p, comment="#")
 
 
+@st.cache_data
+def load_json_if_exists(path_str: str) -> dict[str, Any] | None:
+    p = Path(path_str)
+    if not p.exists():
+        return None
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
 def tokenize_preview(tok: Tokenizer, text: str, lang: str) -> tuple[list[str], int, float, float]:
     enc = tok.encode(text, add_special_tokens=False)
     words = split_words(text, lang=lang)
@@ -69,7 +77,7 @@ def tokenize_preview(tok: Tokenizer, text: str, lang: str) -> tuple[list[str], i
 
 
 st.title("Subword fertility alignment and pivot-guided adapter merging")
-st.caption("Offline comparison of original vs. fertility-balanced extended tokenization for Hindi, Telugu, and Tamil.")
+st.caption("Offline comparison of original vs. fertility-balanced extended tokenization and cached Stage A/B evaluation outputs.")
 
 base_tok, ext_tok, tok_source, patch_info = load_tokenizer_pair()
 st.info(
@@ -101,7 +109,7 @@ if user_text.strip():
     col_m1, col_m2, col_m3, col_m4 = st.columns(4)
     col_m1.metric("Original tokens", orig_n)
     col_m2.metric("Extended tokens", ext_n, delta=f"{-reduction_pct:.1f}% tokens")
-    col_m3.metric("Fertility (orig → ext)", f"{orig_fert:.2f} → {ext_fert:.2f}")
+    col_m3.metric("Fertility (orig -> ext)", f"{orig_fert:.2f} -> {ext_fert:.2f}")
     col_m4.metric("Effective context multiplier", f"{ctx_mult:.2f}x")
 
     left, right = st.columns(2)
@@ -145,17 +153,69 @@ else:
     st.warning("No real Phase 2 results found in results/phase2_intrinsic/fertility_curve_dev.csv yet.")
 
 st.divider()
-st.header("Cached system outputs and factorial comparison")
-fact_df = load_csv_if_exists("results/dev/tables/table_factorial_main.csv")
-fail_df = load_csv_if_exists("results/dev/tables/table_failure_samples.csv")
-if fact_df is not None:
-    st.dataframe(fact_df, alt="Stage A dev 2x7 factorial evaluation results table")
+st.header("Cached evaluation results (from results/)")
+has_test = Path("results/test/test_summary.json").exists()
+split_view = st.segmented_control(
+    "Evaluation split",
+    options=["Held-out TEST (Stage B)", "DEV (Stage A)"],
+    default="Held-out TEST (Stage B)" if has_test else "DEV (Stage A)",
+)
+
+if split_view == "Held-out TEST (Stage B)":
+    test_sum = load_json_if_exists("results/test/test_summary.json")
+    if test_sum is not None:
+        st.info(
+            f"One-shot frozen TEST | git_hash: {test_sum.get('git_hash')} | "
+            f"protocol_sha256: {str(test_sum.get('protocol_sha256', ''))[:16]}... | "
+            f"devtest sentences: {test_sum.get('devtest_size')}",
+            title="Verified frozen Stage B TEST snapshot",
+        )
+    for title, rel, alt_text in [
+        ("Held-out FLORES devtest parity", "results/test/tables/table_test_fertility_parity.csv", "FLORES devtest fertility and parity ratio for original vs extended tokenizers"),
+        ("D3 interaction analysis (TEST)", "results/test/tables/table_test_d3_interaction.csv", "Held-out TEST D3 factorial interaction table showing winner switch from stacking to ties_dare"),
+        ("2x7 factorial main results (TEST, 3 seeds)", "results/test/tables/table_test_factorial_main.csv", "Held-out TEST 2x7 factorial NLI, QA, summarization, and composite metrics"),
+        ("Language-modeling quality in bits per character (TEST)", "results/test/tables/table_test_bpc.csv", "Held-out TEST bits per character comparison across languages"),
+        ("English retention (TEST)", "results/test/tables/table_test_english_retention.csv", "Held-out TEST English retention check for extended pivot_guided adapters"),
+        ("Efficiency and effective context (devtest, Tesla T4)", "results/test/tables/table_test_retention_efficiency.csv", "Held-out devtest efficiency, latency, memory, and context length on Tesla T4"),
+        ("D2 controls (TEST, seed 0)", "results/test/tables/table_test_controls.csv", "Held-out TEST uniform and shuffled pivot control scores"),
+    ]:
+        df = load_csv_if_exists(rel)
+        if df is not None and not df.empty:
+            st.subheader(title)
+            st.dataframe(df, alt=alt_text)
+    if not has_test:
+        st.info("Stage B TEST outputs are not ingested yet.", title="Waiting for Stage B results")
 else:
-    st.info(
-        "Stage A GPU DEV evaluation outputs are not ingested yet. "
-        "Run notebooks/stageA_colab.ipynb on a free T4 GPU and ingest stageA_bundle.tar.gz to populate this panel.",
-        title="Waiting for Stage A results",
-    )
-if fail_df is not None and not fail_df.empty:
-    st.subheader("Sample system outputs (cached)")
-    st.dataframe(fail_df, alt="Cached low-scoring summarization sample outputs for error inspection")
+    for title, rel, alt_text in [
+        ("D3 interaction analysis (DEV)", "results/dev/tables/table_d3_interaction.csv", "Stage A DEV D3 factorial interaction table"),
+        ("2x7 factorial main results (DEV, 3 seeds)", "results/dev/tables/table_factorial_main.csv", "Stage A DEV 2x7 factorial evaluation results table"),
+        ("Controls and ablations (DEV, seed 0)", "results/dev/tables/table_controls_ablations.csv", "Stage A DEV controls including random embedding init, english_share, and D2 ablations"),
+        ("Sample low-scoring summarization outputs (DEV)", "results/dev/tables/table_failure_samples.csv", "Cached low-scoring summarization sample outputs for error inspection"),
+    ]:
+        df = load_csv_if_exists(rel)
+        if df is not None and not df.empty:
+            st.subheader(title)
+            st.dataframe(df, alt=alt_text)
+    audit = load_json_if_exists("results/stageA_human_eval_summary.json")
+    if audit is not None:
+        st.subheader("Blind audit agreement and unblinded ratings (DEV)")
+        prov = audit.get("evaluator_provenance", {})
+        st.caption(
+            f"Provenance: {prov.get('method', 'unknown')} | "
+            f"is_human_native_speaker = {prov.get('is_human_native_speaker', False)} "
+            "(two-pass Gemini LLM-judge in Google Sheets; real native-speaker audit remains a limitation)."
+        )
+        rows_u = [
+            {
+                "system": k,
+                "n_ratings": v["n_ratings"],
+                "fluency_mean": round(v["fluency"]["mean"], 3),
+                "adequacy_mean": round(v["adequacy"]["mean"], 3),
+            }
+            for k, v in audit.get("unblinded_system_ratings", {}).items()
+        ]
+        if rows_u:
+            st.dataframe(
+                pd.DataFrame(rows_u).sort_values("adequacy_mean", ascending=False),
+                alt="Unblinded two-pass Gemini LLM-judge fluency and adequacy ratings per system on DEV",
+            )
